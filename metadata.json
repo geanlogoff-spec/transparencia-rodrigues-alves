@@ -1,0 +1,6 @@
+{
+  "name": "Transparência Folha — Prefeitura de Rodrigues Alves",
+  "description": "Plataforma analítica interativa para importação CSV, auditoria anti-duplicidade, visualização de dados e relatórios executivos da folha de pagamento do Portal da Transparência da Prefeitura de Rodrigues Alves.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
