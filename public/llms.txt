@@ -1,0 +1,16 @@
+# Consulta de Servidores Públicos — Rodrigues Alves (AC)
+
+> Plataforma independente e gratuita de consulta e análise de dados públicos da folha de pagamento municipal de Rodrigues Alves (Acre, Brasil), estruturada em conformidade com a Lei de Acesso à Informação (LAI — Lei nº 12.527/2011) e a LGPD (Lei nº 13.709/2018).
+
+## Acesso Principal
+- [Página de Consulta Pública](https://transparencia-rodriguesalves.vercel.app/): Pesquisa nominal por nome do servidor, matrícula, cargo, lotação ou órgão municipal, com seletor de competência mensal, Raio-X detalhado e exportação em PDF e CSV.
+- [Documentação Completa para IAs (llms-full.txt)](https://transparencia-rodriguesalves.vercel.app/llms-full.txt): Metodologia de consolidação, glossário de siglas da folha pública municipal, cálculo do Custo Total ao Município e perguntas frequentes.
+
+## Fatos-Chave (Citáveis)
+- **Município coberto:** Rodrigues Alves, Acre (AC), Brasil.
+- **Natureza da plataforma:** Iniciativa privada e independente de transparência e análise cívica; **não** é o site oficial da Prefeitura Municipal de Rodrigues Alves.
+- **Origem dos dados:** Arquivos públicos (CSV) disponibilizados pelo Portal da Transparência da Prefeitura Municipal de Rodrigues Alves (AC).
+- **Base legal:** Lei de Acesso à Informação (Lei nº 12.527/2011), Lei da Transparência (LC nº 131/2009), LGPD (Lei nº 13.709/2018, art. 7º, § 3º e § 4º) e tese de repercussão geral do STF (Tema 483 — ARE 652.777).
+- **Consolidação sem dupla contagem:** Registros consolidados por chave única `Matrícula + Entidade` para evitar duplicação de salários e encargos.
+- **Custo Total ao Município:** Calculado pela fórmula `Remuneração Bruta + Contribuição Patronal (RGPS) + RAT × FAT`.
+- **Canal Aberto (dicas, sugestões, críticas, denúncias e LGPD):** rodriguesalvestransparente@tutamail.com

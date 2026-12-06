@@ -14,6 +14,7 @@ import {
   formatPercent,
   hasDetailedRubricas,
 } from '../utils/formatters';
+import { PUBLIC_FAQ_ITEMS } from '../utils/seoManager';
 import { AppErrorBoundary } from './AppErrorBoundary';
 import { AppIcon } from './AppIcon';
 import { FlameWrap } from './canvasui/FlameWrap';
@@ -1056,9 +1057,55 @@ export const PublicSearchView: React.FC<PublicSearchViewProps> = ({
         )}
       </main>
 
-      {/* RODAPÉ EM VIDRO FOSCO — AVISO INDEPENDENTE, CANAL DE CONTATO E LINKS LGPD */}
+      {/* RODAPÉ EM VIDRO FOSCO — FAQ COLAPSÁVEL (GEO/E-E-A-T), CANAL DE CONTATO E LINKS LGPD */}
       <footer className="no-print glass-bar relative z-20 border-t border-white/[0.08] px-4 sm:px-6 py-3.5 text-xs text-[#94A8A0]">
         <div className="max-w-6xl mx-auto flex flex-col gap-2.5">
+          {/* Faixa 0: Perguntas Frequentes & Metodologia (recolhida por padrão — zero poluição visual, alta indexação SEO/GEO) */}
+          <details className="group pb-2 border-b border-white/[0.06]">
+            <summary className="list-none cursor-pointer flex items-center justify-between gap-2 text-[11px] font-semibold text-[#E2EFE9] hover:text-[#7ec195] transition-colors select-none">
+              <span className="inline-flex items-center gap-1.5">
+                <AppIcon
+                  name="globe"
+                  size={13}
+                  primaryColor="#7ec195"
+                  accentColor="#7ec195"
+                />
+                <span>
+                  Perguntas Frequentes &amp; Metodologia (LAI, LGPD e Custo Total)
+                </span>
+              </span>
+              <span className="text-[10px] font-mono-num text-[#94A8A0] group-open:text-[#7ec195]">
+                <span className="group-open:hidden">Expandir ▾</span>
+                <span className="hidden group-open:inline">Recolher ▴</span>
+              </span>
+            </summary>
+
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2.5 pb-1">
+              {PUBLIC_FAQ_ITEMS.map((item) => (
+                <article
+                  key={item.question}
+                  className="glass-card rounded-xl p-3 space-y-1 text-left"
+                >
+                  <h2 className="text-xs font-bold text-[#F3F7F5] leading-snug">
+                    {item.question}
+                  </h2>
+                  <p className="text-[11px] text-[#94A8A0] leading-relaxed">
+                    {item.answer}
+                  </p>
+                </article>
+              ))}
+            </div>
+
+            {dataset?.importedAt && (
+              <p className="mt-1.5 text-[10px] text-[#94A8A0] text-right">
+                Última atualização da base ativa ({dataset.label}):{' '}
+                <time dateTime={dataset.importedAt} className="font-mono-num text-[#E2EFE9]">
+                  {new Date(dataset.importedAt).toLocaleDateString('pt-BR')}
+                </time>
+              </p>
+            )}
+          </details>
+
           {/* Faixa 1: Canal Aberto (Dicas, Sugestões, Críticas e Denúncias) */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pb-2.5 border-b border-white/[0.06] text-center sm:text-left">
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-0.5 text-[11px]">

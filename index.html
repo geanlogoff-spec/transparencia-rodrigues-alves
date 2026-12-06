@@ -3,23 +3,201 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Consulta de Servidores — Rodrigues Alves (AC) | Folha Pública</title>
+    <meta
+      name="description"
+      content="Consulte salários, cargos, órgãos e custo total dos servidores públicos de Rodrigues Alves (AC). Plataforma independente de dados públicos (LAI e LGPD)."
+    />
+    <meta
+      name="keywords"
+      content="Rodrigues Alves AC, transparência Rodrigues Alves, folha de pagamento Rodrigues Alves, servidores públicos Rodrigues Alves, salários prefeitura Rodrigues Alves, portal transparência Acre, LAI, LGPD"
+    />
+    <meta name="author" content="Rodrigues Alves — Análise de Dados Públicos (Plataforma Independente)" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="geo.region" content="BR-AC" />
+    <meta name="geo.placename" content="Rodrigues Alves" />
+    <meta name="theme-color" content="#06110D" />
+    <link rel="canonical" href="https://transparencia-rodriguesalves.vercel.app/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Análise da Folha Pública — Rodrigues Alves (AC)</title>
-    <meta name="description" content="Plataforma independente de consulta e análise dos dados públicos da folha de pagamento extraídos do Portal da Transparência de Rodrigues Alves (AC), em conformidade com a LAI e a LGPD." />
-    <meta property="og:title" content="Análise da Folha Pública — Rodrigues Alves (AC)" />
-    <meta property="og:description" content="Plataforma independente de consulta e análise dos dados públicos da folha de pagamento extraídos do Portal da Transparência de Rodrigues Alves (AC), em conformidade com a LAI e a LGPD." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Open Graph / WhatsApp / LinkedIn / Facebook -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Transparência Folha — Rodrigues Alves (AC)" />
+    <meta property="og:url" content="https://transparencia-rodriguesalves.vercel.app/" />
+    <meta property="og:title" content="Consulta de Servidores — Rodrigues Alves (AC) | Folha Pública" />
+    <meta
+      property="og:description"
+      content="Consulte salários, cargos, órgãos e custo total dos servidores públicos de Rodrigues Alves (AC). Plataforma independente de dados públicos em conformidade com a LAI e a LGPD."
+    />
+    <meta property="og:image" content="https://transparencia-rodriguesalves.vercel.app/og-cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Consulta de Servidores Públicos — Rodrigues Alves (AC) · Dados Públicos LAI e LGPD"
+    />
+
+    <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Consulta de Servidores — Rodrigues Alves (AC) | Folha Pública" />
+    <meta
+      name="twitter:description"
+      content="Pesquise salários, cargos, lotações e custo total dos servidores públicos de Rodrigues Alves (AC) com Raio-X e extrato em PDF."
+    />
+    <meta name="twitter:image" content="https://transparencia-rodriguesalves.vercel.app/og-cover.jpg" />
+
+    <!-- Fontes -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Dados Estruturados JSON-LD (Google Rich Results + Mecanismos de IA / GEO) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://transparencia-rodriguesalves.vercel.app/#website",
+            "url": "https://transparencia-rodriguesalves.vercel.app/",
+            "name": "Consulta de Servidores — Rodrigues Alves (AC)",
+            "alternateName": [
+              "Transparência Rodrigues Alves",
+              "Folha Pública Rodrigues Alves AC"
+            ],
+            "description": "Plataforma independente e gratuita de consulta e análise de dados públicos da folha de pagamento municipal de Rodrigues Alves (Acre, Brasil), em conformidade com a LAI e a LGPD.",
+            "inLanguage": "pt-BR",
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": {
+                "@type": "EntryPoint",
+                "urlTemplate": "https://transparencia-rodriguesalves.vercel.app/?q={search_term_string}"
+              },
+              "query-input": "required name=search_term_string"
+            }
+          },
+          {
+            "@type": "Dataset",
+            "@id": "https://transparencia-rodriguesalves.vercel.app/#dataset",
+            "name": "Folha de Pagamento Pública dos Servidores Municipais de Rodrigues Alves (AC)",
+            "description": "Base estruturada de consulta pública sobre remunerações contratuais, brutas, líquidas, encargos patronais (RGPS e RAT × FAT), cargos, lotações e órgãos de Rodrigues Alves (AC), consolidada por Matrícula + Entidade a partir dos arquivos públicos oficiais.",
+            "url": "https://transparencia-rodriguesalves.vercel.app/",
+            "inLanguage": "pt-BR",
+            "isAccessibleForFree": true,
+            "keywords": [
+              "Rodrigues Alves",
+              "Acre",
+              "Folha de Pagamento Pública",
+              "Servidores Públicos Municipais",
+              "Transparência Pública",
+              "Lei de Acesso à Informação",
+              "LGPD"
+            ],
+            "spatialCoverage": {
+              "@type": "Place",
+              "name": "Rodrigues Alves, Acre, Brasil",
+              "address": {
+                "@type": "PostalAddress",
+                "addressLocality": "Rodrigues Alves",
+                "addressRegion": "AC",
+                "addressCountry": "BR"
+              }
+            },
+            "license": "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2011/lei/l12527.htm",
+            "creator": {
+              "@type": "Organization",
+              "name": "Rodrigues Alves — Análise de Dados Públicos (Iniciativa Independente)",
+              "url": "https://transparencia-rodriguesalves.vercel.app/",
+              "email": "rodriguesalvestransparente@tutamail.com"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://transparencia-rodriguesalves.vercel.app/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Como consultar salários de servidores públicos de Rodrigues Alves (AC)?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Acesse a página inicial, selecione o mês de competência desejado e pesquise pelo nome do servidor, matrícula, cargo, lotação ou secretaria. Clique em Raio-X para ver a ficha funcional completa, o Custo Total ao Município e emitir o extrato em PDF ou CSV."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Esta plataforma é o site oficial da Prefeitura de Rodrigues Alves?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Não. Esta é uma plataforma privada e independente de transparência e análise de dados públicos, sem vínculo institucional com a Prefeitura Municipal de Rodrigues Alves. Os registros exibidos são extraídos dos arquivos públicos (CSV) do Portal da Transparência do município."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "O que é o Custo Total ao Município exibido no Raio-X do servidor?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "O Custo Total ao Município soma a Remuneração Bruta com os encargos patronais custeados pelos cofres públicos (Contribuição Patronal RGPS + RAT × FAT). Esses encargos patronais são recolhidos à Previdência e não entram na conta bancária do servidor."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Qual a diferença entre Remuneração Contratual, Bruta e Líquida?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A Remuneração Contratual é o vencimento-base do cargo; a Remuneração Bruta é o total de proventos antes dos descontos legais; e a Remuneração Líquida é o valor efetivamente depositado na conta do servidor após impostos e contribuições previdenciárias."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "A consulta nominal de remuneração pública está de acordo com a LGPD e a LAI?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Sim. A divulgação do nome e dos vencimentos de servidores públicos é garantida pela Lei de Acesso à Informação (Lei nº 12.527/2011), pela tese de repercussão geral do STF (Tema 483 — ARE 652.777) e pela LGPD (art. 7º, § 3º e § 4º). Nenhum dado sensível (como CPF, endereço, telefone ou conta bancária) é exibido."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Como enviar dicas, sugestões, correções ou denúncias sobre os dados?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Utilize o Canal Aberto disponível no rodapé da página inicial ou envie um e-mail diretamente para rodriguesalvestransparente@tutamail.com."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body class="bg-[#000000] text-[#F3F7F5] antialiased selection:bg-[#7ec195]/30 selection:text-[#F3F7F5]">
-    <div id="root"></div>
+    <div id="root">
+      <!-- Conteúdo semântico inicial para crawlers e mecanismos de IA sem JavaScript (substituído pelo React no boot) -->
+      <main style="max-width: 780px; margin: 48px auto; padding: 0 20px; font-family: system-ui, sans-serif; color: #f3f7f5; line-height: 1.6;">
+        <h1>Consulta de Servidores Públicos — Rodrigues Alves (AC)</h1>
+        <p>
+          Plataforma independente e gratuita para consulta nominal da folha de pagamento pública do município de
+          <strong>Rodrigues Alves (Acre, Brasil)</strong>, organizada a partir dos arquivos públicos (CSV) do Portal da
+          Transparência municipal em conformidade com a Lei de Acesso à Informação (Lei nº 12.527/2011) e a LGPD (Lei nº 13.709/2018).
+        </p>
+        <p>
+          Pesquise servidores por nome, matrícula, cargo, lotação ou órgão, visualize o Raio-X funcional com cálculo do
+          <strong>Custo Total ao Município</strong> (Remuneração Bruta + Contribuição Patronal RGPS + RAT × FAT) e
+          emita extratos em PDF e CSV.
+        </p>
+        <p>
+          Documentação estruturada para mecanismos de IA: <a href="/llms.txt" style="color: #7ec195;">llms.txt</a> ·
+          Contato e Canal Aberto: <a href="mailto:rodriguesalvestransparente@tutamail.com" style="color: #7ec195;">rodriguesalvestransparente@tutamail.com</a>
+        </p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

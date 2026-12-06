@@ -1,0 +1,54 @@
+# Transparência Folha — Rodrigues Alves (AC)
+# https://transparencia-rodriguesalves.vercel.app/
+
+User-agent: *
+Allow: /
+Disallow: /gestor
+Disallow: /admin
+Disallow: /login
+Disallow: /painel
+
+# Buscadores de IA (GEO / Generative Engine Optimization)
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /gestor
+Disallow: /admin
+Disallow: /login
+Disallow: /painel
+
+User-agent: GPTBot
+Allow: /
+Disallow: /gestor
+Disallow: /admin
+Disallow: /login
+Disallow: /painel
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /gestor
+Disallow: /admin
+Disallow: /login
+Disallow: /painel
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /gestor
+Disallow: /admin
+Disallow: /login
+Disallow: /painel
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /gestor
+Disallow: /admin
+Disallow: /login
+Disallow: /painel
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /gestor
+Disallow: /admin
+Disallow: /login
+Disallow: /painel
+
+Sitemap: https://transparencia-rodriguesalves.vercel.app/sitemap.xml

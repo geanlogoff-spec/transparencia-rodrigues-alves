@@ -88,6 +88,7 @@ import {
 } from './utils/competencia';
 import { parsePayrollCSVFile } from './utils/csvParser';
 import { formatBRL, formatInteger } from './utils/formatters';
+import { updateRouteSeo } from './utils/seoManager';
 
 type PortalViewMode = 'public' | 'login' | 'admin';
 
@@ -471,6 +472,14 @@ export default function App() {
     }
     return publishedDatasets[0] || null;
   }, [publishedDatasets, publicDatasetId]);
+
+  // Atualiza dinamicamente título, canonical e diretiva robots (index em /, noindex em /gestor)
+  useEffect(() => {
+    updateRouteSeo({
+      mode: portalMode,
+      activeMonthLabel: publicDataset?.label ?? null,
+    });
+  }, [portalMode, publicDataset?.label]);
 
   const handleSelectPublicDatasetId = useCallback(
     (id: string) => {

@@ -1,0 +1,19 @@
+{
+  "name": "Consulta de Servidores — Rodrigues Alves (AC)",
+  "short_name": "Transparência RA",
+  "description": "Plataforma independente de consulta e análise de dados públicos da folha de pagamento municipal de Rodrigues Alves (AC), em conformidade com a LAI e a LGPD.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#06110D",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
