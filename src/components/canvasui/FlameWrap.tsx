@@ -555,14 +555,9 @@ void main () {
 }`;
 
 export function supportsHtmlInCanvas(): boolean {
-  if (typeof document === "undefined" || isHtmlInCanvasBlocked()) return false;
-  const probe = document.createElement("canvas") as PaintableCanvas;
-  const ctx = probe.getContext("2d") as ElementImageContext | null;
-  return Boolean(
-    ctx &&
-    typeof ctx.drawElementImage === "function" &&
-    typeof probe.requestPaint === "function",
-  );
+  // Mantém o conteúdo interativo (<input>, botões) sempre no DOM nativo em fluxo normal,
+  // evitando o colapso de altura causado pelo modo experimental html-in-canvas em HTTPS Desktop.
+  return false;
 }
 
 export function createFlameWrap(
@@ -954,8 +949,7 @@ export function FlameWrap({
           style={{
             position: "relative",
             width: "100%",
-            height: "100%",
-            overflow: "auto",
+            overflow: "visible",
           }}
         >
           {children}
