@@ -18,7 +18,6 @@ import { AppIcon, MinimalisticIconName } from './components/AppIcon';
 import { GlobalFilterBar } from './components/GlobalFilterBar';
 import type { StandardizedUploadItem } from './components/ImportView';
 import { KpiCardsGrid } from './components/KpiCardsGrid';
-import type { AdminCredentials } from './components/LoginView';
 import { ModuleSkeleton } from './components/ModuleSkeleton';
 import { preloadPortalStage, PublicSearchView } from './components/PublicSearchView';
 import { ServerDrawer } from './components/ServerDrawer';
@@ -89,45 +88,8 @@ import {
 } from './utils/competencia';
 import { parsePayrollCSVFile } from './utils/csvParser';
 import { formatBRL, formatInteger } from './utils/formatters';
-import { loadDefaultDatasets } from './utils/sampleData';
 
 type PortalViewMode = 'public' | 'login' | 'admin';
-
-const ADMIN_CREDS_STORAGE_KEY = 'ra_transparencia_admin_creds_v1';
-const ADMIN_SESSION_STORAGE_KEY = 'ra_transparencia_admin_auth_v1';
-
-const DEFAULT_ADMIN_CREDENTIALS: AdminCredentials = {
-  username: 'admin',
-  password: 'rodriguesalves2025',
-};
-
-function loadStoredCredentials(): AdminCredentials {
-  try {
-    const raw = window.localStorage.getItem(ADMIN_CREDS_STORAGE_KEY);
-    if (!raw) return DEFAULT_ADMIN_CREDENTIALS;
-    const parsed = JSON.parse(raw) as Partial<AdminCredentials>;
-    if (parsed.username && parsed.password) {
-      return {
-        username: parsed.username,
-        password: parsed.password,
-      };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return DEFAULT_ADMIN_CREDENTIALS;
-}
-
-function loadStoredAuthSession(): boolean {
-  try {
-    return (
-      window.sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY) === 'true' ||
-      window.localStorage.getItem(ADMIN_SESSION_STORAGE_KEY) === 'true'
-    );
-  } catch {
-    return false;
-  }
-}
 
 interface NavSectionItem {
   id: NavigationTab;
@@ -214,25 +176,16 @@ export default function App() {
   const [activeDatasetId, setActiveDatasetId] = useState<string>('');
   const [publicDatasetId, setPublicDatasetId] = useState<string>('');
 
-  // Controle de Acesso sincronizado com rota real (/ = Consulta Pública, /gestor = Login / Painel)
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() =>
-    isSupabaseConfigured ? false : loadStoredAuthSession()
-  );
+  // Controle de Acesso Fail-Closed (somente via Supabase Auth + allowlist admin_profiles)
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(false);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(
     isSupabaseConfigured
   );
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [portalMode, setPortalMode] = useState<PortalViewMode>(() => {
     const route = normalizeCurrentRouteUrl();
-    if (route === 'admin') {
-      if (isSupabaseConfigured) return 'login';
-      return loadStoredAuthSession() ? 'admin' : 'login';
-    }
-    return 'public';
+    return route === 'admin' ? 'login' : 'public';
   });
-  const [adminCredentials, setAdminCredentials] = useState<AdminCredentials>(() =>
-    loadStoredCredentials()
-  );
   const [securityModalOpen, setSecurityModalOpen] = useState<boolean>(false);
   const [quickCommandOpen, setQuickCommandOpen] = useState<boolean>(false);
 
@@ -423,7 +376,7 @@ export default function App() {
     };
   }, []);
 
-  // Carregamento inicial: Supabase PostgreSQL (com fallback para CSV local se não configurado)
+  // Carregamento inicial: exclusivamente via Supabase PostgreSQL (sem base estática duplicada)
   useEffect(() => {
     let cancelled = false;
 
@@ -431,21 +384,6 @@ export default function App() {
       try {
         if (isSupabaseConfigured) {
           await syncDatasetsFromSupabase();
-        } else {
-          const loaded = await loadDefaultDatasets();
-          if (cancelled) return;
-          if (loaded.length > 0) {
-            const sortedLoaded = sortDatasetsChronologically(loaded);
-            const mesParam = new URLSearchParams(window.location.search).get('mes');
-            const matchedPublic =
-              (mesParam &&
-                sortedLoaded.find((d) => d.competenciaKey === mesParam)) ||
-              sortedLoaded[0];
-
-            setDatasets((prev) => (prev.length > 0 ? prev : sortedLoaded));
-            setActiveDatasetId((prev) => prev || sortedLoaded[0].id);
-            setPublicDatasetId((prev) => prev || matchedPublic.id);
-          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -562,25 +500,12 @@ export default function App() {
     return calculateKpiSummary(activeDataset ? activeDataset.servidores : []);
   }, [activeDataset]);
 
-  const handleSaveCredentials = (nextCreds: AdminCredentials) => {
-    setAdminCredentials(nextCreds);
-    try {
-      window.localStorage.setItem(
-        ADMIN_CREDS_STORAGE_KEY,
-        JSON.stringify(nextCreds)
-      );
-    } catch {
-      // ignore storage errors
-    }
-    showNotification('Credenciais de acesso atualizadas.');
-  };
-
   const handleSupabaseLogin = async (
     email: string,
     password: string,
-    _rememberSession: boolean
+    rememberSession: boolean
   ) => {
-    const result = await signInAdminWithEmail(email, password);
+    const result = await signInAdminWithEmail(email, password, rememberSession);
     setAdminEmail(result.email);
     setIsAdminAuthenticated(true);
     navigateToAppRoute('admin', { replace: true });
@@ -595,29 +520,7 @@ export default function App() {
 
   const handleUpdateSupabasePassword = async (newPassword: string) => {
     await updateAdminPassword(newPassword);
-    showNotification('Senha atualizada com sucesso no Supabase Auth.');
-  };
-
-  const handleLoginSuccess = (rememberSession: boolean) => {
-    setIsAdminAuthenticated(true);
-    try {
-      window.sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, 'true');
-      if (rememberSession) {
-        window.localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, 'true');
-      } else {
-        window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-      }
-    } catch {
-      // ignore storage errors
-    }
-    navigateToAppRoute('admin', { replace: true });
-    startTransition(() => {
-      setPortalMode('admin');
-    });
-    if (datasets.length > 0 && activeTab === 'import') {
-      setActiveTab('overview');
-    }
-    showNotification('Acesso liberado ao Painel Administrativo.');
+    showNotification('Senha atualizada com sucesso.');
   };
 
   const handleLogout = async () => {
@@ -630,12 +533,6 @@ export default function App() {
       setAdminEmail(null);
     }
     setIsAdminAuthenticated(false);
-    try {
-      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-      window.localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-    } catch {
-      // ignore storage errors
-    }
     goToPublicView();
     if (isSupabaseConfigured) {
       void syncDatasetsFromSupabase().catch(() => {
@@ -816,38 +713,19 @@ export default function App() {
   const handleLoadSampleData = async () => {
     setIsParsing(true);
     try {
-      if (isSupabaseConfigured) {
-        await syncDatasetsFromSupabase({ forceRefreshCache: true });
-        setFilters(INITIAL_FILTERS);
-        setActiveTab('overview');
-        setMobileDrawerOpen(false);
-        showNotification('Bases sincronizadas novamente com o Supabase.');
+      if (!isSupabaseConfigured) {
+        showNotification('Banco de dados indisponível no momento.');
         return;
       }
-
-      const sampleSets = await loadDefaultDatasets();
-      if (sampleSets.length === 0) {
-        showNotification(
-          'Nenhuma base padrão configurada no momento. Importe um arquivo CSV.'
-        );
-        return;
-      }
-      setDatasets((prev) => {
-        const nonSamples = prev.filter((d) => !d.isSample);
-        return sortDatasetsChronologically([...sampleSets, ...nonSamples]);
-      });
-      setActiveDatasetId(sampleSets[0].id);
-      setPublicDatasetId(sampleSets[0].id);
+      await syncDatasetsFromSupabase({ forceRefreshCache: true });
       setFilters(INITIAL_FILTERS);
       setActiveTab('overview');
       setMobileDrawerOpen(false);
-      showNotification(
-        `Base padrão carregada (${sampleSets.map((d) => d.label).join(', ')}).`
-      );
+      showNotification('Bases sincronizadas novamente com o banco de dados.');
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Falha ao carregar base padrão.';
-      showNotification(`Erro ao recarregar base: ${msg}`);
+        err instanceof Error ? err.message : 'Falha ao sincronizar bases.';
+      showNotification(`Erro ao sincronizar base: ${msg}`);
     } finally {
       setIsParsing(false);
     }
@@ -932,10 +810,8 @@ export default function App() {
         }
       >
         <LoginView
-          useSupabaseAuth={isSupabaseConfigured}
-          expectedCredentials={adminCredentials}
+          authAvailable={isSupabaseConfigured}
           onAuthenticate={handleSupabaseLogin}
-          onLoginSuccess={handleLoginSuccess}
           onBackToPublicSearch={goToPublicView}
         />
       </Suspense>
@@ -1799,11 +1675,8 @@ export default function App() {
           <AdminAccessModal
             isOpen={securityModalOpen}
             onClose={() => setSecurityModalOpen(false)}
-            useSupabaseAuth={isSupabaseConfigured}
             authenticatedEmail={adminEmail}
             onUpdateSupabasePassword={handleUpdateSupabasePassword}
-            credentials={adminCredentials}
-            onSaveCredentials={handleSaveCredentials}
             datasets={publishedDatasets.length > 0 ? publishedDatasets : datasets}
             publicDatasetId={publicDataset?.id || ''}
             onSelectPublicDatasetId={(id) => {

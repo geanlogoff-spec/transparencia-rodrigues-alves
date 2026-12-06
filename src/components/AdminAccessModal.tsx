@@ -3,16 +3,12 @@ import { createPortal } from 'react-dom';
 import { usePlatformTheme } from '../context/ThemeContext';
 import { PayrollDataset } from '../types/payroll';
 import { AppIcon } from './AppIcon';
-import { AdminCredentials } from './LoginView';
 
 interface AdminAccessModalProps {
   isOpen: boolean;
   onClose: () => void;
-  useSupabaseAuth?: boolean;
   authenticatedEmail?: string | null;
-  onUpdateSupabasePassword?: (newPassword: string) => Promise<void>;
-  credentials: AdminCredentials;
-  onSaveCredentials: (next: AdminCredentials) => void;
+  onUpdateSupabasePassword: (newPassword: string) => Promise<void>;
   datasets: PayrollDataset[];
   publicDatasetId: string;
   onSelectPublicDatasetId: (id: string) => void;
@@ -23,11 +19,8 @@ interface AdminAccessModalProps {
 export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   isOpen,
   onClose,
-  useSupabaseAuth = false,
   authenticatedEmail = null,
   onUpdateSupabasePassword,
-  credentials,
-  onSaveCredentials,
   datasets,
   publicDatasetId,
   onSelectPublicDatasetId,
@@ -35,10 +28,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   onLogout,
 }) => {
   const { theme, setTheme } = usePlatformTheme();
-  const [username, setUsername] = useState<string>(credentials.username);
-  const [newPassword, setNewPassword] = useState<string>(
-    useSupabaseAuth ? '' : credentials.password
-  );
+  const [newPassword, setNewPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showPass, setShowPass] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -49,13 +39,12 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setUsername(credentials.username);
-      setNewPassword(useSupabaseAuth ? '' : credentials.password);
+      setNewPassword('');
       setConfirmPassword('');
       setFeedback(null);
       setIsSaving(false);
     }
-  }, [isOpen, credentials, useSupabaseAuth]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -75,73 +64,46 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (useSupabaseAuth && onUpdateSupabasePassword) {
-      const cleanPass = newPassword.trim();
-      if (cleanPass.length < 6) {
-        setFeedback({
-          type: 'error',
-          message: 'A nova senha do Supabase Auth deve ter pelo menos 6 caracteres.',
-        });
-        return;
-      }
-      if (cleanPass !== confirmPassword.trim()) {
-        setFeedback({
-          type: 'error',
-          message: 'A confirmação da senha não confere.',
-        });
-        return;
-      }
-      setIsSaving(true);
-      setFeedback(null);
-      try {
-        await onUpdateSupabasePassword(cleanPass);
-        setNewPassword('');
-        setConfirmPassword('');
-        setFeedback({
-          type: 'success',
-          message: 'Senha administrativa atualizada com sucesso no Supabase Auth!',
-        });
-      } catch (err) {
-        setFeedback({
-          type: 'error',
-          message:
-            err instanceof Error
-              ? err.message
-              : 'Falha ao atualizar a senha no Supabase.',
-        });
-      } finally {
-        setIsSaving(false);
-      }
-      return;
-    }
-
-    const cleanUser = username.trim();
     const cleanPass = newPassword.trim();
+    const hasLetter = /[a-zA-Z]/.test(cleanPass);
+    const hasDigit = /\d/.test(cleanPass);
 
-    if (cleanUser.length < 3) {
+    if (cleanPass.length < 10 || !hasLetter || !hasDigit) {
       setFeedback({
         type: 'error',
-        message: 'O nome de usuário deve ter pelo menos 3 caracteres.',
+        message:
+          'A nova senha deve ter pelo menos 10 caracteres, combinando letras e números.',
       });
       return;
     }
-    if (cleanPass.length < 4) {
+    if (cleanPass !== confirmPassword.trim()) {
       setFeedback({
         type: 'error',
-        message: 'A senha deve ter pelo menos 4 caracteres.',
+        message: 'A confirmação da senha não confere.',
       });
       return;
     }
-
-    onSaveCredentials({
-      username: cleanUser,
-      password: cleanPass,
-    });
-    setFeedback({
-      type: 'success',
-      message: 'Credenciais administrativas atualizadas com sucesso!',
-    });
+    setIsSaving(true);
+    setFeedback(null);
+    try {
+      await onUpdateSupabasePassword(cleanPass);
+      setNewPassword('');
+      setConfirmPassword('');
+      setFeedback({
+        type: 'success',
+        message: 'Senha administrativa atualizada com sucesso!',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Falha ao atualizar a senha.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const modalMarkup = (
@@ -322,16 +284,12 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
               <div className="flex items-center gap-2">
                 <AppIcon name="lock" size={17} primaryColor="#7ec195" />
                 <h3 className="text-xs sm:text-sm font-bold text-[#F3F7F5]">
-                  {useSupabaseAuth
-                    ? 'Conta & Senha (Supabase Auth)'
-                    : 'Login e Senha do Gestor'}
+                  Alterar Senha da Conta
                 </h3>
               </div>
-              {useSupabaseAuth && (
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#153327]/80 border border-[#7ec195]/40 text-[#7ec195]">
-                  PostgreSQL ativo
-                </span>
-              )}
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#153327]/80 border border-[#7ec195]/40 text-[#7ec195]">
+                Sessão segura
+              </span>
             </div>
 
             {feedback && (
@@ -347,79 +305,29 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
               </div>
             )}
 
-            {useSupabaseAuth ? (
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#94A8A0] mb-1">
-                    E-mail autenticado
-                  </label>
-                  <input
-                    type="email"
-                    readOnly
-                    value={authenticatedEmail || ''}
-                    className="glass-input w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold text-[#94A8A0] cursor-not-allowed focus:outline-none"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#94A8A0] mb-1">
-                      Nova Senha (mín. 6 caracteres)
-                    </label>
-                    <div className="relative flex items-center">
-                      <input
-                        type={showPass ? 'text' : 'password'}
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Digite a nova senha..."
-                        className="glass-input w-full min-h-[40px] pl-3 pr-9 py-2 rounded-xl focus:border-[#7ec195] text-xs font-mono-num font-semibold text-[#F3F7F5] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPass((s) => !s)}
-                        className="absolute right-2 p-1 text-[#94A8A0] hover:text-[#F3F7F5]"
-                        aria-label="Mostrar ou ocultar senha"
-                      >
-                        <AppIcon name="eye" size={15} />
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#94A8A0] mb-1">
-                      Confirmar Nova Senha
-                    </label>
-                    <input
-                      type={showPass ? 'text' : 'password'}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repita a nova senha..."
-                      className="glass-input w-full min-h-[40px] px-3 py-2 rounded-xl focus:border-[#7ec195] text-xs font-mono-num font-semibold text-[#F3F7F5] focus:outline-none"
-                    />
-                  </div>
-                </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#94A8A0] mb-1">
+                  E-mail autenticado
+                </label>
+                <input
+                  type="email"
+                  readOnly
+                  value={authenticatedEmail || ''}
+                  className="glass-input w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold text-[#94A8A0] cursor-not-allowed focus:outline-none"
+                />
               </div>
-            ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-[#94A8A0] mb-1">
-                    Usuário
-                  </label>
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="glass-input w-full min-h-[40px] px-3 py-2 rounded-xl focus:border-[#7ec195] text-xs font-semibold text-[#F3F7F5] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#94A8A0] mb-1">
-                    Nova Senha
+                    Nova Senha (mín. 10 chars, letras e números)
                   </label>
                   <div className="relative flex items-center">
                     <input
                       type={showPass ? 'text' : 'password'}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Digite a nova senha..."
                       className="glass-input w-full min-h-[40px] pl-3 pr-9 py-2 rounded-xl focus:border-[#7ec195] text-xs font-mono-num font-semibold text-[#F3F7F5] focus:outline-none"
                     />
                     <button
@@ -432,8 +340,20 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                     </button>
                   </div>
                 </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#94A8A0] mb-1">
+                    Confirmar Nova Senha
+                  </label>
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repita a nova senha..."
+                    className="glass-input w-full min-h-[40px] px-3 py-2 rounded-xl focus:border-[#7ec195] text-xs font-mono-num font-semibold text-[#F3F7F5] focus:outline-none"
+                  />
+                </div>
               </div>
-            )}
+            </div>
 
             <div className="flex justify-end pt-1">
               <button
@@ -447,13 +367,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                   primaryColor="#06110D"
                   accentColor="#122620"
                 />
-                <span>
-                  {isSaving
-                    ? 'Salvando...'
-                    : useSupabaseAuth
-                      ? 'Atualizar Senha'
-                      : 'Salvar Credenciais'}
-                </span>
+                <span>{isSaving ? 'Salvando...' : 'Atualizar Senha'}</span>
               </button>
             </div>
           </form>

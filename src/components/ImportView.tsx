@@ -45,6 +45,7 @@ interface ImportViewProps {
 }
 
 const YEAR_OPTIONS = Array.from({ length: 10 }, (_, idx) => 2021 + idx); // 2021..2030
+const MAX_CSV_FILE_BYTES = 25 * 1024 * 1024; // 25 MB por arquivo CSV
 
 export const ImportView: React.FC<ImportViewProps> = ({
   datasets,
@@ -61,6 +62,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredAction, setHoveredAction] = useState<string | null>(null);
   const [pendingRows, setPendingRows] = useState<PendingUploadRow[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [editingDatasetId, setEditingDatasetId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<CompetenciaInput>({
     month: 11,
@@ -80,12 +82,35 @@ export const ImportView: React.FC<ImportViewProps> = ({
   }, [datasets]);
 
   const queueFilesForStandardization = (fileList: FileList | File[]) => {
-    const validFiles = Array.from(fileList).filter(
-      (f) =>
-        f.name.toLowerCase().endsWith('.csv') ||
-        f.type.includes('csv') ||
-        f.size > 0
-    );
+    const incoming = Array.from(fileList);
+    const rejectedReasons: string[] = [];
+    const validFiles = incoming.filter((f) => {
+      const isCsvExt = f.name.toLowerCase().endsWith('.csv');
+      const isCsvMime =
+        f.type === 'text/csv' ||
+        f.type === 'application/vnd.ms-excel' ||
+        f.type === 'text/plain';
+      if (!isCsvExt && !isCsvMime) {
+        rejectedReasons.push(`${f.name}: formato inválido (envie apenas arquivos .csv)`);
+        return false;
+      }
+      if (f.size <= 0) {
+        rejectedReasons.push(`${f.name}: arquivo vazio`);
+        return false;
+      }
+      if (f.size > MAX_CSV_FILE_BYTES) {
+        rejectedReasons.push(`${f.name}: excede o limite de 25 MB`);
+        return false;
+      }
+      return true;
+    });
+
+    if (rejectedReasons.length > 0) {
+      setUploadError(rejectedReasons.join(' · '));
+    } else {
+      setUploadError(null);
+    }
+
     if (validFiles.length === 0) return;
 
     const nextRows: PendingUploadRow[] = validFiles.map((file, idx) => {
@@ -279,8 +304,18 @@ export const ImportView: React.FC<ImportViewProps> = ({
             de cada arquivo. Suporta separador{' '}
             <code className="font-mono-num text-[#7ec195]">;</code>,{' '}
             <strong className="text-[#F3F7F5]">UTF-8</strong> e{' '}
-            <strong className="text-[#F3F7F5]">ISO-8859-1</strong>.
+            <strong className="text-[#F3F7F5]">ISO-8859-1</strong> (máx. 25 MB por CSV).
           </p>
+
+          {uploadError && (
+            <div
+              role="alert"
+              onClick={(e) => e.stopPropagation()}
+              className="mt-4 max-w-xl mx-auto p-3 rounded-xl bg-[#281111]/80 border border-[#F87171]/40 text-xs text-[#F87171] font-medium"
+            >
+              {uploadError}
+            </div>
+          )}
 
           <div className="mt-5 inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs font-semibold text-[#06110D] bg-[#7ec195] hover:bg-[#97d1ae] rounded-xl transition-colors">
             <AppIcon

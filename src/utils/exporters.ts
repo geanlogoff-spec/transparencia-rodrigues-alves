@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import writeXlsxFile, { type Row, type SheetData } from 'write-excel-file/browser';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { PlatformTheme } from '../context/ThemeContext';
@@ -222,11 +222,60 @@ function formatNumberForCSV(num: number): string {
   });
 }
 
-function escapeCSVField(value: string): string {
-  if (value.includes(';') || value.includes('"') || value.includes('\n')) {
-    return `"${value.replace(/"/g, '""')}"`;
+/**
+ * Neutraliza ataques de CSV / Spreadsheet Formula Injection (CWE-1236):
+ * impede que strings iniciadas por =, +, -, @, TAB ou CR sejam interpretadas
+ * como fórmulas executáveis pelo Excel / LibreOffice.
+ */
+const FORMULA_TRIGGER_RE = /^[\s]*[=+\-@\t\r]/;
+const PURE_SIGNED_NUMBER_RE = /^[+-]?\d+([.,]\d+)?$/;
+
+function neutralizeFormulaCell(value: string): string {
+  if (!value) return value;
+  if (PURE_SIGNED_NUMBER_RE.test(value.trim())) return value;
+  if (FORMULA_TRIGGER_RE.test(value)) {
+    return `'${value}`;
   }
   return value;
+}
+
+function escapeCSVField(value: string): string {
+  const safe = neutralizeFormulaCell(value);
+  if (
+    safe.includes(';') ||
+    safe.includes('"') ||
+    safe.includes('\n') ||
+    safe.includes('\r')
+  ) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+function buildExcelSheetData(
+  rows: Array<Record<string, string | number>>
+): SheetData {
+  if (rows.length === 0) {
+    return [[{ value: 'Sem registros para o recorte selecionado.' }]];
+  }
+  const headers = Object.keys(rows[0]);
+  const headerRow: Row = headers.map((h) => ({
+    value: neutralizeFormulaCell(h),
+    fontWeight: 'bold' as const,
+  }));
+  const dataRows: Row[] = rows.map((row) =>
+    headers.map((h) => {
+      const val = row[h];
+      if (typeof val === 'number') {
+        return { value: Number.isFinite(val) ? val : 0, type: Number };
+      }
+      return {
+        value: neutralizeFormulaCell(String(val ?? '')),
+        type: String,
+      };
+    })
+  );
+  return [headerRow, ...dataRows];
 }
 
 /**
@@ -401,14 +450,18 @@ export function exportFilteredToCSV(
  * - Aba "Relação Nominal" (com as colunas selecionadas pelo usuário)
  * - Aba "Rubricas 20 Colunas" (auditoria completa)
  */
-export function exportFilteredToExcel(
+export async function exportFilteredToExcel(
   servidores: ServidorConsolidado[],
   datasetLabel: string,
   config?: ReportExportConfig,
   kpiOverride?: KpiSummary
-): void {
+): Promise<void> {
   const kpi = kpiOverride || calculateKpiSummary(servidores);
-  const workbook = XLSX.utils.book_new();
+  const sheets: Array<{
+    sheet: string;
+    data: SheetData;
+    columns?: Array<{ width: number }>;
+  }> = [];
 
   // 1. Aba Resumo & Filtros Selecionados
   const resumoRows: Array<Record<string, string | number>> = [
@@ -462,9 +515,11 @@ export function exportFilteredToExcel(
     { Campo: 'Mediana Salarial Bruta (R$)', Valor: kpi.medianaBruta }
   );
 
-  const wsResumo = XLSX.utils.json_to_sheet(resumoRows);
-  wsResumo['!cols'] = [{ wch: 42 }, { wch: 68 }];
-  XLSX.utils.book_append_sheet(workbook, wsResumo, 'Resumo e Filtros');
+  sheets.push({
+    sheet: 'Resumo e Filtros',
+    data: buildExcelSheetData(resumoRows),
+    columns: [{ width: 42 }, { width: 68 }],
+  });
 
   // 2. Aba Demonstrativo por Estrutura (se ativo)
   if (!config || config.quadros.estrutura) {
@@ -481,19 +536,21 @@ export function exportFilteredToExcel(
       'Média Bruta (R$)': item.mediaBruta,
       '% da Folha Bruta': Number(item.pctBruto.toFixed(2)),
     }));
-    const wsStruct = XLSX.utils.json_to_sheet(structRows);
-    wsStruct['!cols'] = [
-      { wch: 36 },
-      { wch: 16 },
-      { wch: 18 },
-      { wch: 20 },
-      { wch: 20 },
-      { wch: 20 },
-      { wch: 20 },
-      { wch: 18 },
-      { wch: 15 },
-    ];
-    XLSX.utils.book_append_sheet(workbook, wsStruct, 'Por Estrutura');
+    sheets.push({
+      sheet: 'Por Estrutura',
+      data: buildExcelSheetData(structRows),
+      columns: [
+        { width: 36 },
+        { width: 16 },
+        { width: 18 },
+        { width: 20 },
+        { width: 20 },
+        { width: 20 },
+        { width: 20 },
+        { width: 18 },
+        { width: 15 },
+      ],
+    });
   }
 
   // 3. Aba Vínculos e Cargos (se ativo)
@@ -531,16 +588,18 @@ export function exportFilteredToExcel(
       });
     }
 
-    const wsVinc = XLSX.utils.json_to_sheet(vincCargoRows);
-    wsVinc['!cols'] = [
-      { wch: 22 },
-      { wch: 34 },
-      { wch: 16 },
-      { wch: 12 },
-      { wch: 20 },
-      { wch: 18 },
-    ];
-    XLSX.utils.book_append_sheet(workbook, wsVinc, 'Vinculos e Cargos');
+    sheets.push({
+      sheet: 'Vinculos e Cargos',
+      data: buildExcelSheetData(vincCargoRows),
+      columns: [
+        { width: 22 },
+        { width: 34 },
+        { width: 16 },
+        { width: 12 },
+        { width: 20 },
+        { width: 18 },
+      ],
+    });
   }
 
   // 4. Aba Quadro de Rubricas (se ativo)
@@ -554,16 +613,18 @@ export function exportFilteredToExcel(
       'Média por Lançamento (R$)': r.mediaValor,
       'Valor Total Acumulado (R$)': r.valorTotal,
     }));
-    const wsRub = XLSX.utils.json_to_sheet(rubRows);
-    wsRub['!cols'] = [
-      { wch: 10 },
-      { wch: 38 },
-      { wch: 22 },
-      { wch: 14 },
-      { wch: 22 },
-      { wch: 24 },
-    ];
-    XLSX.utils.book_append_sheet(workbook, wsRub, 'Quadro de Rubricas');
+    sheets.push({
+      sheet: 'Quadro de Rubricas',
+      data: buildExcelSheetData(rubRows),
+      columns: [
+        { width: 10 },
+        { width: 38 },
+        { width: 22 },
+        { width: 14 },
+        { width: 22 },
+        { width: 24 },
+      ],
+    });
   }
 
   // 5. Aba Relação Nominal com as Colunas Selecionadas
@@ -582,11 +643,13 @@ export function exportFilteredToExcel(
       return rowObj;
     });
 
-    const wsConsolidado = XLSX.utils.json_to_sheet(consolidadoRows);
-    wsConsolidado['!cols'] = activeColDefs.map((c) => ({
-      wch: c.key === 'nome' || c.key === 'orgao' ? 34 : 18,
-    }));
-    XLSX.utils.book_append_sheet(workbook, wsConsolidado, 'Relacao Nominal');
+    sheets.push({
+      sheet: 'Relacao Nominal',
+      data: buildExcelSheetData(consolidadoRows),
+      columns: activeColDefs.map((c) => ({
+        width: c.key === 'nome' || c.key === 'orgao' ? 34 : 18,
+      })),
+    });
   }
 
   // 6. Aba Rubricas Detalhadas (20 Colunas Oficiais)
@@ -618,11 +681,12 @@ export function exportFilteredToExcel(
     });
   });
 
-  const wsDetalhado = XLSX.utils.json_to_sheet(detalhadoRows);
-  XLSX.utils.book_append_sheet(workbook, wsDetalhado, 'Rubricas 20 Colunas');
+  sheets.push({
+    sheet: 'Rubricas 20 Colunas',
+    data: buildExcelSheetData(detalhadoRows),
+  });
 
-  XLSX.writeFile(
-    workbook,
+  await writeXlsxFile(sheets).toFile(
     `relatorio_folha_rodrigues_alves_${sanitizeFileName(datasetLabel)}.xlsx`
   );
 }

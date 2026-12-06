@@ -3,20 +3,13 @@ import { SITE_CONFIG } from '../config/siteConfig';
 import { usePlatformTheme } from '../context/ThemeContext';
 import { AppIcon } from './AppIcon';
 
-export interface AdminCredentials {
-  username: string;
-  password: string;
-}
-
 interface LoginViewProps {
-  useSupabaseAuth?: boolean;
-  expectedCredentials: AdminCredentials;
-  onAuthenticate?: (
+  authAvailable: boolean;
+  onAuthenticate: (
     identifier: string,
     password: string,
     rememberSession: boolean
   ) => Promise<void>;
-  onLoginSuccess: (rememberSession: boolean) => void;
   onBackToPublicSearch: () => void;
 }
 
@@ -51,10 +44,8 @@ function loadFailedAttempts(): number {
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
-  useSupabaseAuth = false,
-  expectedCredentials,
+  authAvailable,
   onAuthenticate,
-  onLoginSuccess,
   onBackToPublicSearch,
 }) => {
   const { isLight, toggleTheme } = usePlatformTheme();
@@ -150,44 +141,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
       return;
     }
 
+    if (!authAvailable) {
+      triggerError('Serviço de autenticação indisponível no momento.');
+      return;
+    }
+
     const cleanIdentifier = identifier.trim();
     if (!cleanIdentifier || !password) {
-      triggerError(
-        useSupabaseAuth
-          ? 'Informe e-mail e senha para continuar.'
-          : 'Informe usuário e senha para continuar.'
-      );
+      triggerError('Informe e-mail e senha para continuar.');
       return;
     }
 
-    if (useSupabaseAuth && onAuthenticate) {
-      setIsSubmitting(true);
-      setErrorMessage(null);
-      try {
-        await onAuthenticate(cleanIdentifier, password, rememberSession);
-        setFailedAttempts(0);
-        try {
-          window.sessionStorage.removeItem(LOCKOUT_STORAGE_KEY);
-          window.sessionStorage.removeItem(ATTEMPTS_STORAGE_KEY);
-        } catch {
-          // ignore
-        }
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'E-mail ou senha inválidos.';
-        recordFailedAttempt(msg);
-      } finally {
-        setIsSubmitting(false);
-      }
-      return;
-    }
-
-    if (
-      cleanIdentifier.toLowerCase() ===
-        expectedCredentials.username.toLowerCase() &&
-      password === expectedCredentials.password
-    ) {
-      setErrorMessage(null);
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await onAuthenticate(cleanIdentifier, password, rememberSession);
       setFailedAttempts(0);
       try {
         window.sessionStorage.removeItem(LOCKOUT_STORAGE_KEY);
@@ -195,11 +163,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
       } catch {
         // ignore
       }
-      onLoginSuccess(rememberSession);
-      return;
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'E-mail ou senha inválidos.';
+      recordFailedAttempt(msg);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    recordFailedAttempt();
   };
 
   const isLocked = lockoutSeconds > 0;
@@ -333,25 +303,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     htmlFor="login-identifier"
                     className="block text-xs font-semibold text-[#E2EFE9] mb-1.5"
                   >
-                    {useSupabaseAuth ? 'E-mail' : 'Usuário'}
+                    E-mail
                   </label>
                   <input
                     ref={identifierInputRef}
                     id="login-identifier"
-                    type={useSupabaseAuth ? 'email' : 'text'}
-                    autoComplete={useSupabaseAuth ? 'email' : 'username'}
-                    disabled={isLocked || isSubmitting}
+                    type="email"
+                    autoComplete="email"
+                    disabled={isLocked || isSubmitting || !authAvailable}
                     aria-invalid={Boolean(errorMessage)}
                     value={identifier}
                     onChange={(e) => {
                       setIdentifier(e.target.value);
                       if (errorMessage) setErrorMessage(null);
                     }}
-                    placeholder={
-                      useSupabaseAuth
-                        ? 'Digite seu e-mail'
-                        : 'Digite seu usuário'
-                    }
+                    placeholder="Digite seu e-mail"
                     className="glass-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl focus:border-[#7ec195] disabled:opacity-50 text-sm text-[#F3F7F5] placeholder-[#94A8A0]/60 focus:outline-none transition-colors"
                   />
                 </div>
@@ -380,7 +346,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       id="login-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
-                      disabled={isLocked || isSubmitting}
+                      disabled={isLocked || isSubmitting || !authAvailable}
                       aria-invalid={Boolean(errorMessage)}
                       value={password}
                       onKeyUp={handlePasswordKeyCheck}
@@ -418,7 +384,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
                 <button
                   type="submit"
-                  disabled={isLocked || isSubmitting}
+                  disabled={isLocked || isSubmitting || !authAvailable}
                   className="w-full min-h-[46px] mt-2 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-55 disabled:cursor-not-allowed text-[#06110D] text-sm font-bold transition-all active:scale-[0.985]"
                 >
                   <span>

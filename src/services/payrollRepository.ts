@@ -6,7 +6,7 @@ import {
   ServidorConsolidado,
 } from '../types/payroll';
 import { buildStandardCompetenciaMeta, CompetenciaInput } from '../utils/competencia';
-import { isSupabaseConfigured, requireSupabase } from './supabaseClient';
+import { isSupabaseConfigured, requireSupabase, setAuthPersistence } from './supabaseClient';
 
 interface CompetenciaRow {
   id: string;
@@ -286,11 +286,48 @@ export async function checkUserIsPlatformAdmin(
   return { isAdmin: data.role === 'admin', email: data.email };
 }
 
+type AuditAction =
+  | 'competencia_import'
+  | 'competencia_update'
+  | 'competencia_toggle_public'
+  | 'competencia_set_default'
+  | 'competencia_delete'
+  | 'password_update';
+
+async function recordAuditLog(
+  action: AuditAction,
+  targetId: string | null,
+  competenciaKey: string | null,
+  details: Record<string, unknown> = {}
+): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  try {
+    const client = requireSupabase();
+    const {
+      data: { user },
+    } = await client.auth.getUser();
+    if (!user) return;
+    await client.from('audit_logs').insert({
+      actor_id: user.id,
+      actor_email: user.email || '',
+      action,
+      target_id: targetId,
+      competencia_key: competenciaKey,
+      details,
+    });
+  } catch {
+    // Log de auditoria nunca deve derrubar a ação principal em caso de oscilação de rede
+  }
+}
+
 export async function signInAdminWithEmail(
   email: string,
-  password: string
+  password: string,
+  rememberSession = true
 ): Promise<{ email: string }> {
   const client = requireSupabase();
+  setAuthPersistence(rememberSession);
+
   const { data, error } = await client.auth.signInWithPassword({
     email: email.trim(),
     password,
@@ -315,6 +352,7 @@ export async function updateAdminPassword(newPassword: string): Promise<void> {
   if (error) {
     throw new Error(error.message || 'Não foi possível atualizar a senha.');
   }
+  await recordAuditLog('password_update', null, null, {});
 }
 
 export async function signOutAdmin(): Promise<void> {
@@ -541,6 +579,12 @@ export async function saveCompetenciaWithServidores(
 
   servidoresCache.set(compRow.id, dataset.servidores);
 
+  await recordAuditLog('competencia_import', compRow.id, stdMeta.competenciaKey, {
+    label: compRow.label,
+    total_servidores: summary.totalServidores,
+    replaced_previous: Boolean(replaceExistingId),
+  });
+
   return {
     ...mapCompetenciaRowToDataset(compRow),
     servidores: dataset.servidores,
@@ -576,6 +620,11 @@ export async function updateCompetenciaMetadata(
     }
     throw new Error(`Falha ao padronizar competência no banco: ${error.message}`);
   }
+
+  await recordAuditLog('competencia_update', id, stdMeta.competenciaKey, {
+    label: stdMeta.label,
+    file_name: stdMeta.standardFileName,
+  });
 }
 
 export async function toggleCompetenciaPublished(
@@ -594,6 +643,10 @@ export async function toggleCompetenciaPublished(
   if (error) {
     throw new Error(`Falha ao alterar visibilidade da folha: ${error.message}`);
   }
+
+  await recordAuditLog('competencia_toggle_public', id, null, {
+    published_in_public: published,
+  });
 }
 
 export async function setDefaultPublicCompetencia(id: string): Promise<void> {
@@ -604,6 +657,8 @@ export async function setDefaultPublicCompetencia(id: string): Promise<void> {
   if (error) {
     throw new Error(`Falha ao definir competência padrão pública: ${error.message}`);
   }
+
+  await recordAuditLog('competencia_set_default', id, null, {});
 }
 
 export async function deleteCompetencia(id: string): Promise<void> {
@@ -613,4 +668,5 @@ export async function deleteCompetencia(id: string): Promise<void> {
     throw new Error(`Falha ao remover competência do banco: ${error.message}`);
   }
   invalidateCompetenciaCache(id);
+  await recordAuditLog('competencia_delete', id, null, {});
 }
