@@ -222,42 +222,138 @@ FORMATO DE SAÍDA OBRIGATÓRIO (JSON puro, sem cercas de código):
 Inclua entre 2 e 4 blocos relevantes ao formato solicitado pelo gestor.
 `.trim();
 
+async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+        apiKey
+      )}`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+    const all = (data.models || [])
+      .filter(
+        (m) =>
+          typeof m.name === 'string' &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => String(m.name).replace(/^models\//, ''))
+      .filter(
+        (name) =>
+          name.startsWith('gemini-') &&
+          !name.includes('embedding') &&
+          !name.includes('image') &&
+          !name.includes('tts') &&
+          !name.includes('audio') &&
+          !name.includes('robotics') &&
+          !name.includes('computer-use')
+      );
+
+    // Prioriza variantes Flash mais recentes (gratuitas e rápidas)
+    const flash = all
+      .filter((n) => n.includes('flash'))
+      .sort()
+      .reverse();
+    const others = all
+      .filter((n) => !n.includes('flash'))
+      .sort()
+      .reverse();
+    return [...flash, ...others].slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+async function tryGenerateWithModel(
+  apiKey: string,
+  model: string,
+  userPrompt: string
+): Promise<{ ok: true; text: string } | { ok: false; status: number; detail: string }> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature: 0.45,
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json',
+      },
+    }),
+  });
+
+  if (res.ok) {
+    const payload = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
+    };
+    const parts = payload?.candidates?.[0]?.content?.parts || [];
+    const nonThoughtPart =
+      parts.find((p) => !p.thought && typeof p.text === 'string' && p.text.trim()) ||
+      parts.find((p) => typeof p.text === 'string' && p.text.trim());
+    if (nonThoughtPart?.text) {
+      return { ok: true, text: nonThoughtPart.text.trim() };
+    }
+    return { ok: false, status: 502, detail: 'Resposta vazia retornada pelo modelo.' };
+  }
+
+  let detail = '';
+  try {
+    const errJson = (await res.json()) as { error?: { message?: string } };
+    detail = errJson?.error?.message || '';
+  } catch {
+    detail = (await res.text().catch(() => '')).slice(0, 180);
+  }
+  return { ok: false, status: res.status, detail };
+}
+
 async function callGemini(apiKey: string, userPrompt: string): Promise<string> {
-  const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const preferredModels = [
+    'gemini-flash-latest',
+    'gemini-flash-lite-latest',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
+  ];
+
+  const tried = new Set<string>();
   let lastError = 'Falha ao consultar o modelo Gemini.';
 
-  for (const model of models) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.45,
-          maxOutputTokens: 3200,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
+  for (const model of preferredModels) {
+    tried.add(model);
+    const attempt = await tryGenerateWithModel(apiKey, model, userPrompt);
+    if (attempt.ok) return attempt.text;
 
-    if (res.ok) {
-      const payload = await res.json();
-      const text = payload?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (typeof text === 'string' && text.trim()) {
-        return text.trim();
-      }
-      lastError = 'Resposta vazia retornada pelo modelo.';
-      continue;
+    lastError = `Gemini (${model}) HTTP ${attempt.status}${
+      attempt.detail ? ` — ${attempt.detail.slice(0, 160)}` : ''
+    }`;
+    if (attempt.status === 400 || attempt.status === 401 || attempt.status === 403) {
+      throw new Error(lastError);
     }
+  }
 
-    const errText = await res.text();
-    lastError = `Gemini (${model}) HTTP ${res.status}`;
-    if (res.status !== 429 && res.status !== 503 && res.status !== 404) {
-      throw new Error(`${lastError}: ${errText.slice(0, 220)}`);
+  // Auto-descoberta dinâmica: consulta os modelos disponíveis na conta do usuário
+  const discovered = await discoverAvailableFlashModels(apiKey);
+  for (const model of discovered) {
+    if (tried.has(model)) continue;
+    tried.add(model);
+    const attempt = await tryGenerateWithModel(apiKey, model, userPrompt);
+    if (attempt.ok) return attempt.text;
+
+    lastError = `Gemini (${model}) HTTP ${attempt.status}${
+      attempt.detail ? ` — ${attempt.detail.slice(0, 160)}` : ''
+    }`;
+    if (attempt.status === 400 || attempt.status === 401 || attempt.status === 403) {
+      throw new Error(lastError);
     }
   }
 
@@ -329,7 +425,9 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  const geminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+  const geminiKey = (Deno.env.get('GEMINI_API_KEY') || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
   if (!geminiKey) {
     return jsonResponse(
       {
