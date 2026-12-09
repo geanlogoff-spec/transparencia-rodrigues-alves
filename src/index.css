@@ -1058,6 +1058,8 @@ input[type="search"]::-webkit-search-cancel-button {
   [data-theme="light-orange"] [class~="text-[#E8FFF3]"] {
     color: #181411 !important;
   }
+  [data-theme="light-orange"] [class~="text-[#F3F7F5]/90"],
+  [data-theme="light-orange"] [class~="text-[#F3F7F5]/85"],
   [data-theme="light-orange"] [class~="text-[#E2EFE9]"],
   [data-theme="light-orange"] [class~="text-[#C8D8D1]"],
   [data-theme="light-orange"] [class~="text-[#B8CBC3]"] {
@@ -1138,6 +1140,13 @@ input[type="search"]::-webkit-search-cancel-button {
   [data-theme="light-orange"] [class~="border-[#F87171]/30"],
   [data-theme="light-orange"] [class~="border-[#F87171]/40"] {
     border-color: rgba(220, 38, 38, 0.30) !important;
+  }
+  [data-theme="light-orange"] [class~="border-[#FBBF24]/35"],
+  [data-theme="light-orange"] [class~="border-[#FBBF24]/40"] {
+    border-color: rgba(180, 83, 9, 0.36) !important;
+  }
+  [data-theme="light-orange"] [class~="bg-[#FBBF24]/10"] {
+    background-color: #fffbeb !important;
   }
 
   /* Options nativos de <select> em claro */
@@ -1338,6 +1347,16 @@ input[type="search"]::-webkit-search-cancel-button {
     background: #ea580c;
     box-shadow: 0 0 12px 2px rgba(234, 88, 12, 0.48);
   }
+}
+
+/* Botão destrutivo sólido com texto branco imune à inversão de tema */
+.ra-danger-solid-btn {
+  background-color: #dc2626;
+  color: #ffffff !important;
+  border: 1px solid #b91c1c;
+}
+.ra-danger-solid-btn:hover {
+  background-color: #b91c1c;
 }
 
 /* Print / Executive PDF Report Styling (Maintains clean white paper layout when printing) */

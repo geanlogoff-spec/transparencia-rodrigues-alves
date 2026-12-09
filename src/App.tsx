@@ -153,6 +153,15 @@ const NAV_ITEMS: NavSectionItem[] = [
     requiresDataset: true,
   },
   {
+    id: 'insights',
+    label: 'Insights IA',
+    shortLabel: 'Insights',
+    description: 'Boletins, IA e flashcards',
+    group: 'analise',
+    icon: 'sparkles-sample',
+    requiresDataset: false,
+  },
+  {
     id: 'comparison',
     label: 'Comparativo',
     shortLabel: 'Comparar',
@@ -169,15 +178,6 @@ const NAV_ITEMS: NavSectionItem[] = [
     group: 'gestao',
     icon: 'report',
     requiresDataset: true,
-  },
-  {
-    id: 'insights',
-    label: 'Insights IA',
-    shortLabel: 'Insights',
-    description: 'Boletins, IA e flashcards',
-    group: 'gestao',
-    icon: 'sparkles-sample',
-    requiresDataset: false,
   },
   {
     id: 'import',

@@ -9,8 +9,12 @@ import {
   INSIGHT_FORMAT_LABELS,
   InsightCategory,
 } from '../../types/insights';
+import { exportInsightToPdf } from '../../utils/insightPdfExporter';
 import { AppIcon } from '../AppIcon';
-import { EditorialCoverCard, InsightBlocksRenderer } from './InsightBlocksRenderer';
+import {
+  EditorialCoverCard,
+  InsightBlocksRenderer,
+} from './InsightBlocksRenderer';
 
 interface PublicInsightsViewProps {
   initialSlug?: string | null;
@@ -40,13 +44,16 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
   onGoToAdmin,
   onSelectSlug,
 }) => {
-  const { isLight, toggleTheme } = usePlatformTheme();
+  const { theme, isLight, toggleTheme } = usePlatformTheme();
   const [insights, setInsights] = useState<EditorialInsight[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<'all' | InsightCategory>('all');
+  const [selectedCategory, setSelectedCategory] = useState<
+    'all' | InsightCategory
+  >('all');
   const [activeSlug, setActiveSlug] = useState<string | null>(initialSlug);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
     setActiveSlug(initialSlug ?? null);
@@ -120,6 +127,16 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
     }
   };
 
+  const handleExportPdf = async () => {
+    if (!activeInsight || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await exportInsightToPdf(activeInsight, theme);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div className="relative min-h-screen bg-[#000000] text-[#F3F7F5] flex flex-col justify-between overflow-x-hidden">
       {/* Camada de fundo consistente com a página inicial */}
@@ -138,7 +155,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
           <button
             type="button"
             onClick={onBackToSearch}
-            className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left group"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left group cursor-pointer"
           >
             <div className="shrink-0">
               <AppIcon
@@ -154,7 +171,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                 {SITE_CONFIG.platformName}
               </span>
               <span className="block text-[11px] text-[#94A8A0] truncate">
-                Insights & Boletins
+                Insights &amp; Boletins
               </span>
             </div>
           </button>
@@ -163,10 +180,10 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
             <button
               type="button"
               onClick={onBackToSearch}
-              className="glass-card min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap"
+              className="glass-card min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
             >
               <AppIcon name="search" size={14} primaryColor="#7ec195" />
-              <span className="hidden xs:inline sm:inline">Consulta</span>
+              <span>Consulta</span>
               <span className="hidden md:inline">Nominal</span>
             </button>
 
@@ -179,7 +196,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                   ? 'Alternar para Modo Escuro'
                   : 'Alternar para Modo Branco'
               }
-              className="glass-card min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+              className="glass-card min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span
                 aria-hidden="true"
@@ -200,7 +217,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
               <button
                 type="button"
                 onClick={onGoToAdmin}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold transition-all whitespace-nowrap shrink-0"
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <AppIcon
                   name="dashboard"
@@ -218,12 +235,12 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
       {/* CONTEÚDO PRINCIPAL */}
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
         {isLoading ? (
-          <div className="space-y-4 py-8">
-            <div className="h-44 rounded-2xl bg-white/[0.04] animate-pulse" />
+          <div className="space-y-4 py-6">
+            <div className="h-44 rounded-2xl ra-skeleton" />
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="h-48 rounded-2xl bg-white/[0.04] animate-pulse" />
-              <div className="h-48 rounded-2xl bg-white/[0.04] animate-pulse" />
-              <div className="h-48 rounded-2xl bg-white/[0.04] animate-pulse" />
+              <div className="h-48 rounded-2xl ra-skeleton" />
+              <div className="h-48 rounded-2xl ra-skeleton" />
+              <div className="h-48 rounded-2xl ra-skeleton" />
             </div>
           </div>
         ) : loadError ? (
@@ -232,7 +249,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
             <button
               type="button"
               onClick={onBackToSearch}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#7ec195] text-[#06110D] text-xs font-bold"
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold cursor-pointer"
             >
               Voltar para Consulta Nominal
             </button>
@@ -240,18 +257,18 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
         ) : activeInsight ? (
           /* VISUALIZAÇÃO COMPLETA DE UM BOLETIM (/insights/:slug) */
           <article className="max-w-4xl mx-auto space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={closeInsight}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] self-start cursor-pointer"
               >
                 <AppIcon name="chevron-left" size={14} />
                 <span>Voltar aos Boletins</span>
               </button>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[#94A8A0]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-[#94A8A0] mr-1">
                   {INSIGHT_CATEGORY_META[activeInsight.category]?.label}
                   {activeInsight.publishedAt
                     ? ` · ${formatPublishedDate(activeInsight.publishedAt)}`
@@ -260,21 +277,41 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleCopyShareLink()}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-xs font-semibold text-[#7ec195]"
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] cursor-pointer"
                 >
-                  {copiedLink ? 'Link copiado!' : 'Copiar link'}
+                  {copiedLink ? 'Link copiado ✓' : 'Copiar link'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isExportingPdf}
+                  onClick={() => void handleExportPdf()}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                >
+                  <AppIcon
+                    name="pdf"
+                    size={14}
+                    primaryColor="#06110D"
+                    accentColor="#122620"
+                  />
+                  <span>
+                    {isExportingPdf ? 'Gerando PDF...' : 'Salvar em PDF'}
+                  </span>
                 </button>
               </div>
             </div>
 
-            <EditorialCoverCard insight={activeInsight} allowDownload />
+            <EditorialCoverCard
+              insight={activeInsight}
+              onExportPdf={() => void handleExportPdf()}
+              isExportingPdf={isExportingPdf}
+            />
 
             {activeInsight.bodyParagraphs.length > 0 && (
               <div className="glass-card rounded-2xl p-5 sm:p-8 border border-white/[0.08] space-y-4">
                 {activeInsight.bodyParagraphs.map((paragraph, idx) => (
                   <p
                     key={idx}
-                    className="text-sm sm:text-base text-[#F3F7F5]/90 leading-relaxed"
+                    className="text-[15px] sm:text-base text-[#E2EFE9] leading-relaxed"
                   >
                     {paragraph}
                   </p>
@@ -285,10 +322,10 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
             <InsightBlocksRenderer blocks={activeInsight.blocks} />
 
             {/* Aviso legal permanente */}
-            <aside className="rounded-2xl p-4 sm:p-5 bg-white/[0.02] border border-white/[0.08] space-y-2">
+            <aside className="glass-card rounded-2xl p-4 sm:p-5 border border-white/[0.08] space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#7ec195]">
                 <AppIcon name="shield-tax" size={15} primaryColor="#7ec195" />
-                <span>Transparência, Metodologia & Aviso Legal</span>
+                <span>Transparência, Metodologia &amp; Aviso Legal</span>
               </div>
               <p className="text-xs text-[#94A8A0] leading-relaxed">
                 {activeInsight.sourceNote || DEFAULT_INSIGHT_SOURCE_NOTE}
@@ -299,15 +336,21 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
           /* LISTAGEM EDITORIAL (/insights) */
           <div className="space-y-6 sm:space-y-8">
             <section className="space-y-3 text-center sm:text-left">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#7ec195]/15 border border-[#7ec195]/30 text-[11px] font-bold uppercase tracking-wider text-[#7ec195]">
-                <AppIcon name="sparkles-sample" size={13} primaryColor="#7ec195" />
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-card-accent text-[11px] font-bold uppercase tracking-wider text-[#7ec195]">
+                <AppIcon
+                  name="sparkles-sample"
+                  size={13}
+                  primaryColor="#7ec195"
+                />
                 <span>Dados Públicos Explicados · Rodrigues Alves (AC)</span>
               </div>
               <h1 className="font-heading text-2xl sm:text-4xl font-extrabold text-[#F3F7F5] leading-tight">
-                Insights & Boletins
+                Insights &amp; Boletins
               </h1>
               <p className="text-sm sm:text-base text-[#94A8A0] max-w-2xl">
-                Análises educativas, flashcards interativos e gráficos sobre dados públicos agregados da folha municipal, em conformidade com a LAI nº 12.527/2011 e a LGPD.
+                Análises educativas, flashcards interativos e gráficos sobre
+                dados públicos agregados da folha municipal, em conformidade com
+                a LAI nº 12.527/2011 e a LGPD.
               </p>
             </section>
 
@@ -317,27 +360,29 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedCategory('all')}
-                  className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${
+                  className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                     selectedCategory === 'all'
-                      ? 'bg-[#7ec195] border-[#7ec195] text-[#06110D]'
-                      : 'bg-white/[0.03] border-white/[0.09] text-[#94A8A0] hover:text-[#F3F7F5]'
+                      ? 'bg-[#7ec195] text-[#06110D]'
+                      : 'glass-card text-[#94A8A0] hover:text-[#F3F7F5] hover:border-[#7ec195]/45'
                   }`}
                 >
                   Todos ({insights.length})
                 </button>
                 {(Object.keys(INSIGHT_CATEGORY_META) as InsightCategory[]).map(
                   (cat) => {
-                    const count = insights.filter((i) => i.category === cat).length;
+                    const count = insights.filter(
+                      (i) => i.category === cat
+                    ).length;
                     const active = selectedCategory === cat;
                     return (
                       <button
                         key={cat}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all whitespace-nowrap ${
+                        className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs transition-all whitespace-nowrap cursor-pointer ${
                           active
-                            ? 'bg-[#7ec195] border-[#7ec195] text-[#06110D] font-bold'
-                            : 'bg-white/[0.03] border-white/[0.09] text-[#94A8A0] hover:text-[#F3F7F5]'
+                            ? 'bg-[#7ec195] text-[#06110D] font-bold'
+                            : 'glass-card font-semibold text-[#94A8A0] hover:text-[#F3F7F5] hover:border-[#7ec195]/45'
                         }`}
                       >
                         {INSIGHT_CATEGORY_META[cat].label}
@@ -351,21 +396,28 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
 
             {filteredInsights.length === 0 ? (
               <div className="glass-card rounded-2xl p-8 sm:p-12 text-center border border-white/[0.08] space-y-4">
-                <div className="mx-auto w-12 h-12 rounded-2xl bg-[#7ec195]/15 flex items-center justify-center">
-                  <AppIcon name="sparkles-sample" size={22} primaryColor="#7ec195" />
+                <div className="mx-auto w-12 h-12 rounded-2xl glass-card-accent flex items-center justify-center">
+                  <AppIcon
+                    name="sparkles-sample"
+                    size={22}
+                    primaryColor="#7ec195"
+                  />
                 </div>
                 <div className="space-y-1.5 max-w-md mx-auto">
                   <h2 className="font-heading text-lg font-bold text-[#F3F7F5]">
                     Novos boletins em preparação
                   </h2>
                   <p className="text-xs sm:text-sm text-[#94A8A0]">
-                    Ainda não há boletins publicados nesta categoria. Enquanto preparamos as próximas análises e flashcards, você pode pesquisar os dados completos por servidor na Consulta Nominal.
+                    Ainda não há boletins publicados nesta categoria. Enquanto
+                    preparamos as próximas análises e flashcards, você pode
+                    pesquisar os dados completos por servidor na Consulta
+                    Nominal.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onBackToSearch}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold"
+                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold cursor-pointer"
                 >
                   <AppIcon name="search" size={14} primaryColor="#06110D" />
                   <span>Ir para Consulta de Servidores</span>
@@ -380,7 +432,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                     className="group cursor-pointer space-y-3"
                   >
                     <EditorialCoverCard insight={featuredInsight} />
-                    <div className="glass-card rounded-2xl p-4 sm:p-5 border border-white/[0.08] group-hover:border-[#7ec195]/40 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="glass-card rounded-2xl p-4 sm:p-5 border border-white/[0.08] group-hover:border-[#7ec195]/45 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#94A8A0]">
                           <span className="font-bold text-[#7ec195]">
@@ -388,24 +440,35 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                           </span>
                           <span>·</span>
                           <span>
-                            {INSIGHT_CATEGORY_META[featuredInsight.category]?.label}
+                            {
+                              INSIGHT_CATEGORY_META[featuredInsight.category]
+                                ?.label
+                            }
                           </span>
                           {featuredInsight.publishedAt && (
                             <>
                               <span>·</span>
-                              <span>{formatPublishedDate(featuredInsight.publishedAt)}</span>
+                              <span>
+                                {formatPublishedDate(
+                                  featuredInsight.publishedAt
+                                )}
+                              </span>
                             </>
                           )}
                         </div>
                         {featuredInsight.summary && (
-                          <p className="text-xs sm:text-sm text-[#94A8A0] line-clamp-2">
+                          <p className="text-xs sm:text-sm text-[#E2EFE9] line-clamp-2 leading-relaxed">
                             {featuredInsight.summary}
                           </p>
                         )}
                       </div>
-                      <span className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#7ec195] text-[#06110D] text-xs font-bold shrink-0">
+                      <span className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#7ec195] group-hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold shrink-0 transition-colors">
                         <span>Abrir Boletim</span>
-                        <AppIcon name="chevron-right" size={14} primaryColor="#06110D" />
+                        <AppIcon
+                          name="chevron-right"
+                          size={14}
+                          primaryColor="#06110D"
+                        />
                       </span>
                     </div>
                   </article>
@@ -418,7 +481,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                       <article
                         key={item.id}
                         onClick={() => openInsight(item.slug)}
-                        className="glass-card group cursor-pointer rounded-2xl p-4 border border-white/[0.08] hover:border-[#7ec195]/45 transition-all flex flex-col justify-between gap-4"
+                        className="glass-card ra-card-interactive group cursor-pointer rounded-2xl p-4 border border-white/[0.08] hover:border-[#7ec195]/45 transition-all flex flex-col justify-between gap-4"
                       >
                         <div className="space-y-3">
                           <EditorialCoverCard insight={item} compact />
@@ -430,7 +493,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                             <span>{INSIGHT_FORMAT_LABELS[item.format]}</span>
                           </div>
                           {item.summary && (
-                            <p className="text-xs sm:text-sm text-[#94A8A0] leading-relaxed line-clamp-3">
+                            <p className="text-xs sm:text-sm text-[#E2EFE9] leading-relaxed line-clamp-3">
                               {item.summary}
                             </p>
                           )}
@@ -438,11 +501,16 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
 
                         <div className="flex items-center justify-between pt-3 border-t border-white/[0.07] text-xs">
                           <span className="text-[#94A8A0]">
-                            {formatPublishedDate(item.publishedAt) || item.competenciaLabel}
+                            {formatPublishedDate(item.publishedAt) ||
+                              item.competenciaLabel}
                           </span>
                           <span className="font-bold text-[#7ec195] inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
                             <span>Ler agora</span>
-                            <AppIcon name="chevron-right" size={13} primaryColor="#7ec195" />
+                            <AppIcon
+                              name="chevron-right"
+                              size={13}
+                              primaryColor="#7ec195"
+                            />
                           </span>
                         </div>
                       </article>
@@ -464,7 +532,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
           <button
             type="button"
             onClick={onBackToSearch}
-            className="text-xs font-semibold text-[#7ec195] hover:underline shrink-0"
+            className="text-xs font-semibold text-[#7ec195] hover:underline shrink-0 cursor-pointer"
           >
             Voltar à Consulta de Servidores
           </button>

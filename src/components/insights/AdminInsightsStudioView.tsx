@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePlatformTheme } from '../../context/ThemeContext';
 import {
   DEFAULT_INSIGHT_SOURCE_NOTE,
   EditorialInsight,
@@ -25,8 +26,12 @@ import {
   buildInsightSlug,
   buildInstantLocalDraft,
 } from '../../utils/insightAggregator';
+import { exportInsightToPdf } from '../../utils/insightPdfExporter';
 import { AppIcon } from '../AppIcon';
-import { EditorialCoverCard, InsightBlocksRenderer } from './InsightBlocksRenderer';
+import {
+  EditorialCoverCard,
+  InsightBlocksRenderer,
+} from './InsightBlocksRenderer';
 
 interface AdminInsightsStudioViewProps {
   activeDataset: PayrollDataset | null;
@@ -46,27 +51,32 @@ const PRESET_OPTIONS: Array<{
   {
     id: 'resumo_competencia',
     label: 'Resumo da Competência',
-    description: 'Panorama completo com KPIs, gráfico por órgão e explicação didática.',
+    description:
+      'Panorama completo com KPIs, gráfico por órgão e explicação didática.',
   },
   {
     id: 'flashcards_educativos',
     label: 'Flashcards Educativos',
-    description: '5 cartões interativos de pergunta e resposta sobre a folha pública.',
+    description:
+      '5 cartões interativos de pergunta e resposta sobre a folha pública.',
   },
   {
     id: 'evolucao_mensal',
     label: 'Evolução Mensal',
-    description: 'Série histórica comparando os meses já carregados na plataforma.',
+    description:
+      'Série histórica comparando os meses já carregados na plataforma.',
   },
   {
     id: 'secretarias_vinculos',
     label: 'Secretarias & Vínculos',
-    description: 'Onde estão concentrados os servidores e o perfil de vínculos.',
+    description:
+      'Onde estão concentrados os servidores e o perfil de vínculos.',
   },
   {
     id: 'tema_livre',
     label: 'Tema Livre',
-    description: 'Informe abaixo exatamente o tema, ângulo ou curiosidade desejada.',
+    description:
+      'Informe abaixo exatamente o tema, ângulo ou curiosidade desejada.',
   },
 ];
 
@@ -119,12 +129,10 @@ function insightToDraftInput(item: EditorialInsight): EditorialInsightDraftInput
   };
 }
 
-export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = ({
-  activeDataset,
-  datasets,
-  onNotify,
-  onOpenPublicInsights,
-}) => {
+export const AdminInsightsStudioView: React.FC<
+  AdminInsightsStudioViewProps
+> = ({ activeDataset, datasets, onNotify, onOpenPublicInsights }) => {
+  const { theme } = usePlatformTheme();
   const [subTab, setSubTab] = useState<StudioSubTab>('editor');
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all');
   const [insights, setInsights] = useState<EditorialInsight[]>([]);
@@ -141,6 +149,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
   );
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
@@ -201,7 +210,9 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
         aggregatedBrief,
       });
       setDraft(generated);
-      onNotify('Rascunho gerado pela IA com dados agregados! Revise antes de publicar.');
+      onNotify(
+        'Rascunho gerado pela IA com dados agregados! Revise antes de publicar.'
+      );
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Erro ao gerar insight com IA.';
@@ -272,12 +283,47 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
     }
   };
 
+  const handleExportPreviewPdf = async () => {
+    if (!draft.title.trim() || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await exportInsightToPdf(
+        {
+          slug: draft.slug || buildInsightSlug(draft.title),
+          title: draft.title,
+          subtitle: draft.subtitle,
+          summary: draft.summary,
+          category: draft.category,
+          format: draft.format,
+          competenciaLabel: draft.competenciaLabel,
+          coverKicker: draft.coverKicker,
+          coverStatValue: draft.coverStatValue,
+          coverStatLabel: draft.coverStatLabel,
+          bodyParagraphs: draft.bodyParagraphs,
+          blocks: draft.blocks,
+          sourceNote: draft.sourceNote || DEFAULT_INSIGHT_SOURCE_NOTE,
+          publishedAt: draft.publishedAt ?? null,
+        },
+        theme
+      );
+      onNotify(
+        `PDF gerado no ${theme === 'light-orange' ? 'Modo Claro' : 'Modo Escuro'}!`
+      );
+    } catch {
+      onNotify('Não foi possível gerar o PDF neste momento.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   const handleTogglePublishItem = async (item: EditorialInsight) => {
     setBusyItemId(item.id);
     try {
       const nextPublish = item.status !== 'published';
       const updated = await toggleInsightPublishedStatus(item.id, nextPublish);
-      setInsights((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setInsights((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
       if (draft.id === updated.id) {
         setDraft(insightToDraftInput(updated));
       }
@@ -304,7 +350,9 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
       setConfirmDeleteId(null);
       onNotify('Publicação excluída permanentemente.');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao excluir publicação.');
+      onNotify(
+        err instanceof Error ? err.message : 'Erro ao excluir publicação.'
+      );
     } finally {
       setBusyItemId(null);
     }
@@ -376,54 +424,63 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
   };
 
   return (
-    <div className="space-y-5">
-      {/* Cabeçalho do Estúdio + Sub-abas Mobile-Friendly */}
+    <div className="space-y-5 ra-reveal">
+      {/* Cabeçalho do Estúdio + Sub-abas Padronizadas */}
       <div className="glass-card rounded-2xl p-4 sm:p-6 border border-white/[0.08] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#7ec195]">
-              <AppIcon name="sparkles-sample" size={14} primaryColor="#7ec195" />
+              <AppIcon
+                name="sparkles-sample"
+                size={14}
+                primaryColor="#7ec195"
+              />
               <span>Estúdio Editorial com IA · Curadoria Humana</span>
             </div>
             <h2 className="font-heading text-xl sm:text-2xl font-extrabold text-[#F3F7F5] mt-1">
-              Insights IA & Publicações
+              Insights IA &amp; Publicações
             </h2>
             <p className="text-xs sm:text-sm text-[#94A8A0] mt-1">
-              Gere boletins, flashcards interativos e gráficos com dados 100% agregados, edite livremente e escolha o que publicar em{' '}
-              <span className="font-mono-num text-[#7ec195] font-semibold">/insights</span>.
+              Gere boletins, flashcards interativos e gráficos com dados 100%
+              agregados, edite livremente e escolha o que publicar em{' '}
+              <span className="font-mono-num text-[#7ec195] font-semibold">
+                /insights
+              </span>
+              .
             </p>
           </div>
 
           <button
             type="button"
             onClick={() => onOpenPublicInsights()}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-[#F3F7F5] transition-all shrink-0"
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] transition-all active:scale-[0.98] shrink-0 cursor-pointer"
           >
             <AppIcon name="globe" size={15} primaryColor="#7ec195" />
             <span>Abrir /insights ({publishedCount})</span>
           </button>
         </div>
 
-        {/* Sub-navegação responsiva */}
-        <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-white/[0.03] border border-white/[0.08]">
+        {/* Sub-navegação responsiva com alto contraste */}
+        <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-xl glass-panel border border-white/[0.08]">
           <button
             type="button"
             onClick={() => setSubTab('editor')}
-            className={`min-h-[40px] px-2 sm:px-3 py-2 rounded-lg text-xs font-bold transition-all ${
+            className={`min-h-[40px] px-2 sm:px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               subTab === 'editor'
                 ? 'bg-[#7ec195] text-[#06110D]'
-                : 'text-[#94A8A0] hover:text-[#F3F7F5]'
+                : 'text-[#94A8A0] hover:text-[#F3F7F5] hover:bg-white/[0.04]'
             }`}
           >
-            Gerar & Editar
+            <span className="sm:hidden">Editar</span>
+            <span className="hidden sm:inline">Gerar &amp; Editar</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab('library')}
-            className={`min-h-[40px] px-2 sm:px-3 py-2 rounded-lg text-xs font-bold transition-all ${
+            className={`min-h-[40px] px-2 sm:px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               subTab === 'library'
                 ? 'bg-[#7ec195] text-[#06110D]'
-                : 'text-[#94A8A0] hover:text-[#F3F7F5]'
+                : 'text-[#94A8A0] hover:text-[#F3F7F5] hover:bg-white/[0.04]'
             }`}
           >
             Publicações ({insights.length})
@@ -431,13 +488,14 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
           <button
             type="button"
             onClick={() => setSubTab('preview')}
-            className={`min-h-[40px] px-2 sm:px-3 py-2 rounded-lg text-xs font-bold transition-all ${
+            className={`min-h-[40px] px-2 sm:px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               subTab === 'preview'
                 ? 'bg-[#7ec195] text-[#06110D]'
-                : 'text-[#94A8A0] hover:text-[#F3F7F5]'
+                : 'text-[#94A8A0] hover:text-[#F3F7F5] hover:bg-white/[0.04]'
             }`}
           >
-            Pré-visualizar
+            <span className="sm:hidden">Preview</span>
+            <span className="hidden sm:inline">Pré-visualizar</span>
           </button>
         </div>
       </div>
@@ -450,13 +508,15 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="font-heading text-base sm:text-lg font-bold text-[#F3F7F5]">
-                  1. Gerar Rascunho com Dados Reais ({activeDataset?.label || 'Sem mês'})
+                  1. Gerar Rascunho com Dados Reais (
+                  {activeDataset?.label || 'Sem mês'})
                 </h3>
                 <p className="text-xs text-[#94A8A0] mt-0.5">
-                  Proteção LGPD ativa: nenhum nome, matrícula ou CPF é enviado à API — apenas somas, médias e rankings por secretaria.
+                  Proteção LGPD ativa: nenhum nome, matrícula ou CPF é enviado à
+                  API — apenas somas, médias e rankings por secretaria.
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#7ec195]/15 text-[#7ec195] self-start sm:self-center shrink-0">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold glass-card-accent text-[#7ec195] self-start sm:self-center shrink-0">
                 <AppIcon name="lock" size={12} primaryColor="#7ec195" />
                 <span>Chave protegida no servidor</span>
               </span>
@@ -470,14 +530,22 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     key={opt.id}
                     type="button"
                     onClick={() => setPreset(opt.id)}
-                    className={`text-left p-3 rounded-xl border transition-all ${
+                    className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
                       active
-                        ? 'bg-[#7ec195]/15 border-[#7ec195] text-[#F3F7F5]'
-                        : 'bg-white/[0.02] border-white/[0.08] hover:border-white/20 text-[#94A8A0]'
+                        ? 'glass-card-accent border-[#7ec195] text-[#F3F7F5]'
+                        : 'glass-panel border-white/[0.08] hover:border-[#7ec195]/45 text-[#94A8A0]'
                     }`}
                   >
-                    <p className="text-xs font-bold text-[#F3F7F5]">{opt.label}</p>
-                    <p className="text-[11px] mt-1 leading-snug">{opt.description}</p>
+                    <p
+                      className={`text-xs font-bold ${
+                        active ? 'text-[#7ec195]' : 'text-[#F3F7F5]'
+                      }`}
+                    >
+                      {opt.label}
+                    </p>
+                    <p className="text-[11px] text-[#94A8A0] mt-1 leading-snug">
+                      {opt.description}
+                    </p>
                   </button>
                 );
               })}
@@ -493,27 +561,34 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                 onChange={(e) => setCustomInstruction(e.target.value)}
                 maxLength={280}
                 placeholder="Ex.: Crie flashcards explicando RGPS Patronal, RAT×FAT e por que Educação tem mais servidores"
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.1] focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5] placeholder:text-[#94A8A0]/60"
+                className="glass-input w-full min-h-[42px] px-3.5 py-2 rounded-xl focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5]"
               />
             </div>
 
             {aiError && (
-              <div className="rounded-xl p-3.5 bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 space-y-2">
-                <p className="font-semibold text-[#F3F7F5]">{aiError}</p>
-                <p className="text-[#94A8A0]">
-                  Dica: você pode usar o botão <strong>Gerar Modelo Instantâneo</strong> abaixo agora mesmo enquanto configura a chave gratuita do Gemini nos Secrets do Supabase.
+              <div className="rounded-xl p-3.5 bg-[#FBBF24]/10 border border-[#FBBF24]/35 text-xs space-y-1.5">
+                <p className="font-bold text-[#FBBF24]">{aiError}</p>
+                <p className="text-[#E2EFE9]">
+                  Você também pode clicar em{' '}
+                  <strong>Gerar Modelo Instantâneo (Local)</strong> para montar
+                  um rascunho imediato com os números reais da competência.
                 </p>
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2.5">
               <button
                 type="button"
                 disabled={isGeneratingAI || !aggregatedBrief}
                 onClick={() => void handleGenerateWithAI()}
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-50 text-[#06110D] text-xs sm:text-sm font-bold transition-all active:scale-[0.98]"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-50 text-[#06110D] text-xs sm:text-sm font-bold transition-all active:scale-[0.98] cursor-pointer"
               >
-                <AppIcon name="sparkles-sample" size={16} primaryColor="#06110D" accentColor="#122620" />
+                <AppIcon
+                  name="sparkles-sample"
+                  size={16}
+                  primaryColor="#06110D"
+                  accentColor="#122620"
+                />
                 <span>
                   {isGeneratingAI
                     ? 'Gerando rascunho com Gemini...'
@@ -525,7 +600,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                 type="button"
                 disabled={!aggregatedBrief}
                 onClick={handleGenerateInstantLocal}
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-50 border border-white/[0.1] text-[#F3F7F5] text-xs sm:text-sm font-semibold transition-all"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl glass-card hover:border-[#7ec195]/50 disabled:opacity-50 text-[#F3F7F5] text-xs sm:text-sm font-semibold transition-all active:scale-[0.98] cursor-pointer"
               >
                 <AppIcon name="charts" size={15} primaryColor="#7ec195" />
                 <span>Gerar Modelo Instantâneo (Local)</span>
@@ -538,8 +613,9 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                   setAiError(null);
                   onNotify('Editor limpo para um novo rascunho.');
                 }}
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-transparent hover:bg-white/[0.05] border border-white/[0.08] text-[#94A8A0] hover:text-[#F3F7F5] text-xs font-semibold transition-all sm:ml-auto"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl glass-card hover:border-[#7ec195]/45 text-[#94A8A0] hover:text-[#F3F7F5] text-xs font-semibold transition-all sm:ml-auto cursor-pointer"
               >
+                <AppIcon name="reset" size={14} />
                 <span>Novo em Branco</span>
               </button>
             </div>
@@ -550,11 +626,13 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
               <div>
                 <h3 className="font-heading text-base sm:text-lg font-bold text-[#F3F7F5]">
-                  2. Revisão & Edição Editorial
+                  2. Revisão &amp; Edição Editorial
                 </h3>
                 <p className="text-xs text-[#94A8A0]">
                   {draft.id
-                    ? `Editando publicação (${draft.status === 'published' ? 'Publicada' : 'Rascunho'})`
+                    ? `Editando publicação (${
+                        draft.status === 'published' ? 'Publicada' : 'Rascunho'
+                      })`
                     : 'Novo rascunho ainda não salvo'}
                 </p>
               </div>
@@ -566,7 +644,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, featured: e.target.checked }))
                   }
-                  className="w-4 h-4 accent-[#7ec195] rounded"
+                  className="w-4 h-4 accent-[#7ec195] rounded cursor-pointer"
                 />
                 <span>Destacar no topo de /insights</span>
               </label>
@@ -585,7 +663,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     setDraft((p) => ({ ...p, title: e.target.value }))
                   }
                   placeholder="Ex.: Panorama da Folha Pública — Novembro / 2026"
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.1] focus:border-[#7ec195] outline-none text-sm font-semibold text-[#F3F7F5]"
+                  className="glass-input w-full min-h-[42px] px-3.5 py-2 rounded-xl focus:border-[#7ec195] outline-none text-sm font-semibold text-[#F3F7F5]"
                 />
               </div>
 
@@ -600,7 +678,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     setDraft((p) => ({ ...p, subtitle: e.target.value }))
                   }
                   placeholder="Linha de apoio exibida logo abaixo do título"
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.1] focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5]"
+                  className="glass-input w-full min-h-[42px] px-3.5 py-2 rounded-xl focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5]"
                 />
               </div>
 
@@ -615,7 +693,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     setDraft((p) => ({ ...p, summary: e.target.value }))
                   }
                   placeholder="Resumo objetivo exibido na grade pública de boletins"
-                  className="w-full px-3.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.1] focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5] resize-y"
+                  className="glass-input w-full px-3.5 py-2 rounded-xl focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5] resize-y"
                 />
               </div>
 
@@ -631,11 +709,11 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                       category: e.target.value as InsightCategory,
                     }))
                   }
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0A0D0C] border border-white/[0.1] focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5]"
+                  className="glass-input w-full min-h-[42px] px-3 py-2 rounded-xl focus:border-[#7ec195] outline-none text-sm font-semibold text-[#F3F7F5]"
                 >
                   {(Object.keys(INSIGHT_CATEGORY_META) as InsightCategory[]).map(
                     (cat) => (
-                      <option key={cat} value={cat}>
+                      <option key={cat} value={cat} className="bg-[#0A0D0C]">
                         {INSIGHT_CATEGORY_META[cat].label}
                       </option>
                     )
@@ -655,11 +733,11 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                       format: e.target.value as InsightFormat,
                     }))
                   }
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0A0D0C] border border-white/[0.1] focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5]"
+                  className="glass-input w-full min-h-[42px] px-3 py-2 rounded-xl focus:border-[#7ec195] outline-none text-sm font-semibold text-[#F3F7F5]"
                 >
                   {(Object.keys(INSIGHT_FORMAT_LABELS) as InsightFormat[]).map(
                     (fmt) => (
-                      <option key={fmt} value={fmt}>
+                      <option key={fmt} value={fmt} className="bg-[#0A0D0C]">
                         {INSIGHT_FORMAT_LABELS[fmt]}
                       </option>
                     )
@@ -675,10 +753,13 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                   type="text"
                   value={draft.competenciaLabel}
                   onChange={(e) =>
-                    setDraft((p) => ({ ...p, competenciaLabel: e.target.value }))
+                    setDraft((p) => ({
+                      ...p,
+                      competenciaLabel: e.target.value,
+                    }))
                   }
                   placeholder="Ex.: Novembro / 2026"
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.1] focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5]"
+                  className="glass-input w-full min-h-[42px] px-3.5 py-2 rounded-xl focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5]"
                 />
               </div>
 
@@ -693,43 +774,47 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     setDraft((p) => ({ ...p, slug: e.target.value }))
                   }
                   placeholder="gerado-automaticamente-ao-salvar"
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.1] focus:border-[#7ec195] outline-none font-mono-num text-xs text-[#F3F7F5]"
+                  className="glass-input w-full min-h-[42px] px-3.5 py-2 rounded-xl focus:border-[#7ec195] outline-none font-mono-num text-xs text-[#F3F7F5]"
                 />
               </div>
             </div>
 
             {/* Personalização da Capa Visual */}
-            <div className="rounded-xl p-4 bg-white/[0.02] border border-white/[0.08] space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="glass-panel rounded-xl p-4 border border-white/[0.08] space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#7ec195]">
-                  Capa Visual & Destaque Numérico
+                  Capa Visual &amp; Destaque Numérico
                 </span>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                   {(['emerald', 'amber', 'slate'] as InsightCoverStyle[]).map(
-                    (st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() =>
-                          setDraft((p) => ({
-                            ...p,
-                            coverStyle: st,
-                            coverImageUrl: null,
-                          }))
-                        }
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                          draft.coverStyle === st && !draft.coverImageUrl
-                            ? 'bg-[#7ec195]/20 border-[#7ec195] text-[#F3F7F5]'
-                            : 'bg-white/[0.03] border-white/[0.08] text-[#94A8A0]'
-                        }`}
-                      >
-                        {st === 'emerald'
-                          ? 'Esmeralda'
-                          : st === 'amber'
-                            ? 'Âmbar'
-                            : 'Ardósia'}
-                      </button>
-                    )
+                    (st) => {
+                      const active =
+                        draft.coverStyle === st && !draft.coverImageUrl;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() =>
+                            setDraft((p) => ({
+                              ...p,
+                              coverStyle: st,
+                              coverImageUrl: null,
+                            }))
+                          }
+                          className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                            active
+                              ? 'glass-card-accent border-[#7ec195] text-[#7ec195]'
+                              : 'glass-card text-[#94A8A0] hover:text-[#F3F7F5]'
+                          }`}
+                        >
+                          {st === 'emerald'
+                            ? 'Esmeralda'
+                            : st === 'amber'
+                              ? 'Âmbar'
+                              : 'Ardósia'}
+                        </button>
+                      );
+                    }
                   )}
 
                   <input
@@ -743,9 +828,12 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     type="button"
                     disabled={isUploadingCover}
                     onClick={() => coverFileRef.current?.click()}
-                    className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[#F3F7F5]"
+                    className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] cursor-pointer"
                   >
-                    {isUploadingCover ? 'Enviando...' : 'Upload Capa (PNG/JPG)'}
+                    <AppIcon name="upload" size={13} primaryColor="#7ec195" />
+                    <span>
+                      {isUploadingCover ? 'Enviando...' : 'Upload Capa'}
+                    </span>
                   </button>
                   {draft.coverImageUrl && (
                     <button
@@ -757,9 +845,10 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                           coverStyle: 'emerald',
                         }))
                       }
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-500/15 text-red-300 border border-red-500/30"
+                      className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-[#F87171] text-xs font-semibold cursor-pointer"
                     >
-                      Remover Imagem
+                      <AppIcon name="trash" size={13} primaryColor="#F87171" />
+                      <span>Remover Imagem</span>
                     </button>
                   )}
                 </div>
@@ -773,7 +862,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     setDraft((p) => ({ ...p, coverKicker: e.target.value }))
                   }
                   placeholder="Etiqueta da capa (ex.: Boletim Mensal)"
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.09] text-xs text-[#F3F7F5]"
+                  className="glass-input min-h-[40px] px-3 py-1.5 rounded-xl text-xs text-[#F3F7F5]"
                 />
                 <input
                   type="text"
@@ -782,7 +871,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     setDraft((p) => ({ ...p, coverStatValue: e.target.value }))
                   }
                   placeholder="Número destaque (ex.: R$ 5,1 mi)"
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.09] font-mono-num text-xs text-[#F3F7F5]"
+                  className="glass-input min-h-[40px] px-3 py-1.5 rounded-xl font-mono-num text-xs text-[#F3F7F5]"
                 />
                 <input
                   type="text"
@@ -791,14 +880,14 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     setDraft((p) => ({ ...p, coverStatLabel: e.target.value }))
                   }
                   placeholder="Legenda do número (ex.: Custo Total)"
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.09] text-xs text-[#F3F7F5]"
+                  className="glass-input min-h-[40px] px-3 py-1.5 rounded-xl text-xs text-[#F3F7F5]"
                 />
               </div>
             </div>
 
             {/* Parágrafos do Texto */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-[#94A8A0]">
                   Texto Editorial ({draft.bodyParagraphs.length} parágrafo(s))
                 </label>
@@ -810,9 +899,9 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                       bodyParagraphs: [...p.bodyParagraphs, ''],
                     }))
                   }
-                  className="px-3 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-xs font-semibold text-[#7ec195]"
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#7ec195] cursor-pointer"
                 >
-                  + Parágrafo
+                  <span>+ Adicionar Parágrafo</span>
                 </button>
               </div>
               {draft.bodyParagraphs.map((para, idx) => (
@@ -829,7 +918,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                       }))
                     }
                     placeholder={`Parágrafo ${idx + 1}...`}
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.1] focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5] resize-y"
+                    className="glass-input flex-1 px-3.5 py-2.5 rounded-xl focus:border-[#7ec195] outline-none text-sm text-[#F3F7F5] resize-y"
                   />
                   {draft.bodyParagraphs.length > 1 && (
                     <button
@@ -843,9 +932,10 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                         }))
                       }
                       aria-label="Remover parágrafo"
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-red-500/20 text-[#94A8A0] hover:text-red-300"
+                      title="Remover parágrafo"
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-[#F87171] transition-colors shrink-0 cursor-pointer"
                     >
-                      <AppIcon name="trash" size={15} />
+                      <AppIcon name="trash" size={15} primaryColor="#F87171" />
                     </button>
                   )}
                 </div>
@@ -853,39 +943,55 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
             </div>
 
             {/* Blocos Interativos (Flashcards, Gráficos, KPIs, Notas) */}
-            <div className="space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="space-y-3 pt-2 border-t border-white/[0.08]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#94A8A0]">
                   Blocos Interativos ({draft.blocks.length})
                 </span>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => addBlock('flashcards')}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] transition-all active:scale-[0.98] cursor-pointer"
                   >
-                    + Flashcards
+                    <AppIcon
+                      name="sparkles-sample"
+                      size={13}
+                      primaryColor="#7ec195"
+                    />
+                    <span>+ Flashcards</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => addBlock('chart')}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] transition-all active:scale-[0.98] cursor-pointer"
                   >
-                    + Gráfico
+                    <AppIcon name="charts" size={13} primaryColor="#7ec195" />
+                    <span>+ Gráfico</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => addBlock('kpi_grid')}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] transition-all active:scale-[0.98] cursor-pointer"
                   >
-                    + KPIs
+                    <AppIcon
+                      name="dashboard"
+                      size={13}
+                      primaryColor="#7ec195"
+                    />
+                    <span>+ KPIs</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => addBlock('callout')}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] transition-all active:scale-[0.98] cursor-pointer"
                   >
-                    + Nota Legal
+                    <AppIcon
+                      name="shield-tax"
+                      size={13}
+                      primaryColor="#7ec195"
+                    />
+                    <span>+ Nota Legal</span>
                   </button>
                 </div>
               </div>
@@ -893,18 +999,19 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
               {draft.blocks.map((block, bIdx) => (
                 <div
                   key={bIdx}
-                  className="rounded-xl p-4 bg-white/[0.02] border border-white/[0.08] space-y-3"
+                  className="glass-panel rounded-xl p-4 border border-white/[0.09] space-y-3"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-[#7ec195]">
                       Bloco #{bIdx + 1} · {block.type.replace('_', ' ')}
                     </span>
                     <button
                       type="button"
                       onClick={() => removeBlock(bIdx)}
-                      className="px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-300 text-[11px] font-semibold"
+                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-[#F87171] text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      Remover Bloco
+                      <AppIcon name="trash" size={13} primaryColor="#F87171" />
+                      <span>Remover Bloco</span>
                     </button>
                   </div>
 
@@ -917,14 +1024,14 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                           updateBlock(bIdx, { ...block, title: e.target.value })
                         }
                         placeholder="Título do conjunto de flashcards"
-                        className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                        className="glass-input w-full min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#F3F7F5]"
                       />
                       {block.cards.map((card, cIdx) => (
                         <div
                           key={cIdx}
-                          className="p-3 rounded-lg bg-black/20 border border-white/[0.07] space-y-2"
+                          className="p-3.5 rounded-xl glass-card border border-white/[0.08] space-y-2.5"
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <input
                               type="text"
                               value={card.tag || ''}
@@ -932,12 +1039,14 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                                 updateBlock(bIdx, {
                                   ...block,
                                   cards: block.cards.map((c, i) =>
-                                    i === cIdx ? { ...c, tag: e.target.value } : c
+                                    i === cIdx
+                                      ? { ...c, tag: e.target.value }
+                                      : c
                                   ),
                                 })
                               }
                               placeholder="Tag (ex.: Custo Total)"
-                              className="w-40 px-2.5 py-1 rounded-lg bg-white/[0.03] border border-white/[0.08] text-[11px] text-[#7ec195]"
+                              className="glass-input w-full sm:w-44 min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold text-[#7ec195]"
                             />
                             {block.cards.length > 1 && (
                               <button
@@ -945,12 +1054,19 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                                 onClick={() =>
                                   updateBlock(bIdx, {
                                     ...block,
-                                    cards: block.cards.filter((_, i) => i !== cIdx),
+                                    cards: block.cards.filter(
+                                      (_, i) => i !== cIdx
+                                    ),
                                   })
                                 }
-                                className="text-[11px] text-red-300 hover:underline"
+                                className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-[#F87171] text-xs font-semibold cursor-pointer"
                               >
-                                Excluir cartão
+                                <AppIcon
+                                  name="trash"
+                                  size={12}
+                                  primaryColor="#F87171"
+                                />
+                                <span>Excluir cartão</span>
                               </button>
                             )}
                           </div>
@@ -961,12 +1077,14 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                               updateBlock(bIdx, {
                                 ...block,
                                 cards: block.cards.map((c, i) =>
-                                  i === cIdx ? { ...c, front: e.target.value } : c
+                                  i === cIdx
+                                    ? { ...c, front: e.target.value }
+                                    : c
                                 ),
                               })
                             }
                             placeholder="Frente (Pergunta ou Conceito)"
-                            className="w-full px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.08] text-xs font-semibold text-[#F3F7F5]"
+                            className="glass-input w-full min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold text-[#F3F7F5]"
                           />
                           <textarea
                             rows={2}
@@ -975,12 +1093,14 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                               updateBlock(bIdx, {
                                 ...block,
                                 cards: block.cards.map((c, i) =>
-                                  i === cIdx ? { ...c, back: e.target.value } : c
+                                  i === cIdx
+                                    ? { ...c, back: e.target.value }
+                                    : c
                                 ),
                               })
                             }
                             placeholder="Verso (Resposta objetiva)"
-                            className="w-full px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.08] text-xs text-[#F3F7F5]"
+                            className="glass-input w-full px-3 py-2 rounded-lg text-xs text-[#F3F7F5]"
                           />
                         </div>
                       ))}
@@ -995,7 +1115,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                             ],
                           })
                         }
-                        className="px-3 py-1.5 rounded-lg bg-[#7ec195]/15 text-[#7ec195] text-xs font-semibold"
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl glass-card-accent text-[#7ec195] text-xs font-bold cursor-pointer"
                       >
                         + Adicionar Cartão
                       </button>
@@ -1004,30 +1124,42 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
 
                   {block.type === 'chart' && (
                     <div className="space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <input
                           type="text"
                           value={block.title}
                           onChange={(e) =>
-                            updateBlock(bIdx, { ...block, title: e.target.value })
+                            updateBlock(bIdx, {
+                              ...block,
+                              title: e.target.value,
+                            })
                           }
                           placeholder="Título do gráfico"
-                          className="sm:col-span-1 px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                          className="glass-input min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#F3F7F5]"
                         />
                         <select
                           value={block.chartType}
                           onChange={(e) =>
                             updateBlock(bIdx, {
                               ...block,
-                              chartType: e.target.value as typeof block.chartType,
+                              chartType: e.target
+                                .value as typeof block.chartType,
                             })
                           }
-                          className="px-3 py-1.5 rounded-lg bg-[#0A0D0C] border border-white/[0.09] text-xs text-[#F3F7F5]"
+                          className="glass-input min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#F3F7F5]"
                         >
-                          <option value="horizontal_bar">Barras Horizontais</option>
-                          <option value="bar">Barras Verticais</option>
-                          <option value="area">Linha / Área</option>
-                          <option value="pie">Pizza / Rosca</option>
+                          <option value="horizontal_bar" className="bg-[#0A0D0C]">
+                            Barras Horizontais
+                          </option>
+                          <option value="bar" className="bg-[#0A0D0C]">
+                            Barras Verticais
+                          </option>
+                          <option value="area" className="bg-[#0A0D0C]">
+                            Linha / Área
+                          </option>
+                          <option value="pie" className="bg-[#0A0D0C]">
+                            Pizza / Rosca
+                          </option>
                         </select>
                         <select
                           value={block.unit}
@@ -1037,21 +1169,28 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                               unit: e.target.value as typeof block.unit,
                             })
                           }
-                          className="px-3 py-1.5 rounded-lg bg-[#0A0D0C] border border-white/[0.09] text-xs text-[#F3F7F5]"
+                          className="glass-input min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#F3F7F5]"
                         >
-                          <option value="brl">Moeda (R$)</option>
-                          <option value="count">Quantidade</option>
-                          <option value="percent">Percentual (%)</option>
+                          <option value="brl" className="bg-[#0A0D0C]">
+                            Moeda (R$)
+                          </option>
+                          <option value="count" className="bg-[#0A0D0C]">
+                            Quantidade
+                          </option>
+                          <option value="percent" className="bg-[#0A0D0C]">
+                            Percentual (%)
+                          </option>
                         </select>
                       </div>
                       <p className="text-[11px] text-[#94A8A0]">
-                        {block.data.length} pontos de dados configurados (visualize na aba Pré-visualizar).
+                        {block.data.length} pontos de dados configurados
+                        (confira o resultado visual na aba Pré-visualizar).
                       </p>
                     </div>
                   )}
 
                   {block.type === 'kpi_grid' && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <input
                         type="text"
                         value={block.title || ''}
@@ -1059,13 +1198,13 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                           updateBlock(bIdx, { ...block, title: e.target.value })
                         }
                         placeholder="Título da grade de indicadores"
-                        className="w-full px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                        className="glass-input w-full min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#F3F7F5]"
                       />
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {block.items.map((kpi, kIdx) => (
                           <div
                             key={kIdx}
-                            className="p-2.5 rounded-lg bg-black/20 border border-white/[0.07] grid grid-cols-2 gap-2"
+                            className="p-2.5 rounded-xl glass-card border border-white/[0.08] grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-2 gap-2"
                           >
                             <input
                               type="text"
@@ -1081,7 +1220,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                                 })
                               }
                               placeholder="Rótulo"
-                              className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.08] text-xs text-[#F3F7F5]"
+                              className="glass-input min-h-[36px] px-2.5 py-1 rounded-lg text-xs text-[#F3F7F5]"
                             />
                             <input
                               type="text"
@@ -1097,7 +1236,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                                 })
                               }
                               placeholder="Valor"
-                              className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.08] font-mono-num text-xs text-[#7ec195]"
+                              className="glass-input min-h-[36px] px-2.5 py-1 rounded-lg font-mono-num text-xs font-semibold text-[#7ec195]"
                             />
                           </div>
                         ))}
@@ -1106,7 +1245,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                   )}
 
                   {block.type === 'callout' && (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <input
                         type="text"
                         value={block.title}
@@ -1114,7 +1253,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                           updateBlock(bIdx, { ...block, title: e.target.value })
                         }
                         placeholder="Título da nota"
-                        className="w-full px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.09] text-xs font-semibold text-[#F3F7F5]"
+                        className="glass-input w-full min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[#F3F7F5]"
                       />
                       <textarea
                         rows={2}
@@ -1123,15 +1262,16 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                           updateBlock(bIdx, { ...block, text: e.target.value })
                         }
                         placeholder="Texto da nota"
-                        className="w-full px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.09] text-xs text-[#F3F7F5]"
+                        className="glass-input w-full px-3 py-2 rounded-xl text-xs text-[#F3F7F5]"
                       />
                     </div>
                   )}
 
                   {block.type === 'comparison_table' && (
                     <p className="text-xs text-[#94A8A0]">
-                      Tabela comparativa “{block.title}” ({block.rows.length} linhas ×{' '}
-                      {block.columns.length} colunas). Confira a formatação em Pré-visualizar.
+                      Tabela comparativa “{block.title}” ({block.rows.length}{' '}
+                      linhas × {block.columns.length} colunas). Confira a
+                      formatação em Pré-visualizar.
                     </p>
                   )}
                 </div>
@@ -1143,17 +1283,18 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
               <button
                 type="button"
                 onClick={() => setSubTab('preview')}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.1] text-xs font-semibold text-[#F3F7F5]"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] cursor-pointer"
               >
-                Pré-visualizar Antes de Publicar
+                <AppIcon name="eye" size={15} primaryColor="#7ec195" />
+                <span>Pré-visualizar Antes de Publicar</span>
               </button>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="grid grid-cols-1 sm:flex items-stretch sm:items-center gap-2.5">
                 <button
                   type="button"
                   disabled={isSaving}
                   onClick={() => void handleSave('draft')}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-bold text-[#F3F7F5] disabled:opacity-50"
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-bold text-[#F3F7F5] disabled:opacity-50 cursor-pointer"
                 >
                   {isSaving ? 'Salvando...' : 'Salvar Rascunho'}
                 </button>
@@ -1161,7 +1302,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                   type="button"
                   disabled={isSaving}
                   onClick={() => void handleSave('published')}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-extrabold disabled:opacity-50"
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-extrabold disabled:opacity-50 cursor-pointer"
                 >
                   {isSaving
                     ? 'Publicando...'
@@ -1189,40 +1330,45 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     label: `Rascunhos (${insights.length - publishedCount})`,
                   },
                 ] as Array<{ id: LibraryFilter; label: string }>
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setLibraryFilter(f.id)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                    libraryFilter === f.id
-                      ? 'bg-[#7ec195]/20 border-[#7ec195] text-[#F3F7F5]'
-                      : 'bg-white/[0.03] border-white/[0.08] text-[#94A8A0]'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
+              ).map((f) => {
+                const active = libraryFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setLibraryFilter(f.id)}
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs transition-all cursor-pointer ${
+                      active
+                        ? 'bg-[#7ec195] text-[#06110D] font-bold'
+                        : 'glass-card font-semibold text-[#94A8A0] hover:text-[#F3F7F5] hover:border-[#7ec195]/45'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
             </div>
 
             <button
               type="button"
               onClick={() => void loadInsights()}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-semibold text-[#94A8A0] self-start sm:self-center"
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] self-start sm:self-center cursor-pointer"
             >
-              Atualizar Lista
+              <AppIcon name="reset" size={13} primaryColor="#7ec195" />
+              <span>Atualizar Lista</span>
             </button>
           </div>
 
           {listError && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+            <div className="p-3.5 rounded-xl bg-[#281111]/60 border border-[#F87171]/30 text-xs font-medium text-[#F87171]">
               {listError}
             </div>
           )}
 
           {isLoadingList ? (
-            <div className="py-10 text-center text-sm text-[#94A8A0]">
-              Carregando publicações...
+            <div className="space-y-3 py-4">
+              <div className="h-24 rounded-2xl ra-skeleton" />
+              <div className="h-24 rounded-2xl ra-skeleton" />
             </div>
           ) : filteredInsights.length === 0 ? (
             <div className="py-10 text-center space-y-3">
@@ -1232,7 +1378,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
               <button
                 type="button"
                 onClick={() => setSubTab('editor')}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#7ec195] text-[#06110D] text-xs font-bold"
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold cursor-pointer"
               >
                 Criar Primeira Publicação
               </button>
@@ -1242,24 +1388,25 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
               {filteredInsights.map((item) => {
                 const isBusy = busyItemId === item.id;
                 const isConfirming = confirmDeleteId === item.id;
+                const isPublished = item.status === 'published';
                 return (
                   <article
                     key={item.id}
-                    className="rounded-2xl p-4 bg-white/[0.02] border border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                    className="glass-panel rounded-2xl p-4 sm:p-5 border border-white/[0.09] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                   >
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            item.status === 'published'
-                              ? 'bg-[#7ec195]/20 text-[#7ec195]'
-                              : 'bg-amber-500/20 text-amber-300'
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                            isPublished
+                              ? 'glass-card-accent text-[#7ec195]'
+                              : 'bg-[#FBBF24]/10 border-[#FBBF24]/40 text-[#FBBF24]'
                           }`}
                         >
-                          {item.status === 'published' ? 'Publicado' : 'Rascunho'}
+                          {isPublished ? 'Publicado ✓' : 'Rascunho'}
                         </span>
                         {item.featured && (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/10 text-[#F3F7F5]">
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold glass-card text-[#F3F7F5]">
                             Destaque
                           </span>
                         )}
@@ -1277,13 +1424,14 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                         {item.title}
                       </h4>
                       {item.summary && (
-                        <p className="text-xs text-[#94A8A0] line-clamp-2">
+                        <p className="text-xs text-[#94A8A0] line-clamp-2 leading-relaxed">
                           {item.summary}
                         </p>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {/* Ações responsivas e padronizadas (grid 2x2 no mobile, linha limpa no desktop) */}
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-white/[0.06]">
                       <button
                         type="button"
                         disabled={isBusy}
@@ -1291,31 +1439,33 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                           setDraft(insightToDraftInput(item));
                           setSubTab('editor');
                         }}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-[#F3F7F5]"
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] transition-all active:scale-[0.98] cursor-pointer"
                       >
-                        Editar
+                        <AppIcon name="columns" size={13} primaryColor="#7ec195" />
+                        <span>Editar</span>
                       </button>
 
                       <button
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleTogglePublishItem(item)}
-                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold ${
-                          item.status === 'published'
-                            ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30'
+                        className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-[0.98] cursor-pointer ${
+                          isPublished
+                            ? 'glass-card border-[#FBBF24]/40 text-[#FBBF24] hover:border-[#7ec195]/50'
                             : 'bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D]'
                         }`}
                       >
-                        {item.status === 'published' ? 'Ocultar' : 'Publicar'}
+                        <span>{isPublished ? 'Ocultar' : 'Publicar'}</span>
                       </button>
 
-                      {item.status === 'published' && (
+                      {isPublished && (
                         <button
                           type="button"
                           onClick={() => onOpenPublicInsights(item.slug)}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] text-xs font-semibold text-[#7ec195]"
+                          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl glass-card-accent text-xs font-bold text-[#7ec195] transition-all active:scale-[0.98] cursor-pointer"
                         >
-                          Ver Público
+                          <AppIcon name="globe" size={13} primaryColor="#7ec195" />
+                          <span>Ver Público</span>
                         </button>
                       )}
 
@@ -1324,24 +1474,25 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                           type="button"
                           disabled={isBusy}
                           onClick={() => setConfirmDeleteId(item.id)}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-semibold text-red-300"
+                          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-xs font-semibold text-[#F87171] transition-all active:scale-[0.98] cursor-pointer"
                         >
-                          Excluir
+                          <AppIcon name="trash" size={13} primaryColor="#F87171" />
+                          <span>Excluir</span>
                         </button>
                       ) : (
-                        <div className="flex items-center gap-1.5">
+                        <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5">
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleDeleteItem(item.id)}
-                            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-red-600 text-white text-xs font-bold"
+                            className="ra-danger-solid-btn flex-1 sm:flex-none min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-[0.98] cursor-pointer"
                           >
                             Confirmar
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-white/[0.06] text-xs text-[#94A8A0]"
+                            className="flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-xl glass-card text-xs font-semibold text-[#F3F7F5] cursor-pointer"
                           >
                             Cancelar
                           </button>
@@ -1359,15 +1510,16 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
       {/* ABA 3: PRÉ-VISUALIZAÇÃO EXATA DO PÚBLICO */}
       {subTab === 'preview' && (
         <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3.5 rounded-2xl bg-[#7ec195]/10 border border-[#7ec195]/30">
+          <div className="glass-card-accent rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <span className="text-xs font-semibold text-[#F3F7F5]">
-              Pré-visualização exata de como este boletim aparecerá em /insights (Desktop e Mobile)
+              Pré-visualização exata de como este boletim aparecerá em /insights
+              (Desktop e Mobile)
             </span>
-            <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setSubTab('editor')}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/[0.08] text-xs font-semibold text-[#F3F7F5]"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl glass-card text-xs font-semibold text-[#F3F7F5] cursor-pointer"
               >
                 Voltar ao Editor
               </button>
@@ -1375,7 +1527,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                 type="button"
                 disabled={isSaving || !draft.title.trim()}
                 onClick={() => void handleSave('published')}
-                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#7ec195] text-[#06110D] text-xs font-bold disabled:opacity-50"
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold disabled:opacity-50 cursor-pointer"
               >
                 Publicar Agora
               </button>
@@ -1384,7 +1536,8 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
 
           {!draft.title.trim() ? (
             <div className="glass-card rounded-2xl p-10 text-center text-sm text-[#94A8A0]">
-              Gere ou escreva um rascunho na aba <strong>Gerar & Editar</strong> para pré-visualizar aqui.
+              Gere ou escreva um rascunho na aba{' '}
+              <strong>Gerar &amp; Editar</strong> para pré-visualizar aqui.
             </div>
           ) : (
             <article className="space-y-6">
@@ -1400,7 +1553,8 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                   competenciaLabel: draft.competenciaLabel,
                   slug: draft.slug || buildInsightSlug(draft.title),
                 }}
-                allowDownload
+                onExportPdf={() => void handleExportPreviewPdf()}
+                isExportingPdf={isExportingPdf}
               />
 
               {draft.bodyParagraphs.some((p) => p.trim()) && (
@@ -1410,7 +1564,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
                     .map((p, idx) => (
                       <p
                         key={idx}
-                        className="text-sm sm:text-base text-[#F3F7F5]/90 leading-relaxed"
+                        className="text-[15px] sm:text-base text-[#E2EFE9] leading-relaxed"
                       >
                         {p}
                       </p>
@@ -1420,7 +1574,7 @@ export const AdminInsightsStudioView: React.FC<AdminInsightsStudioViewProps> = (
 
               <InsightBlocksRenderer blocks={draft.blocks} />
 
-              <footer className="rounded-xl p-4 bg-white/[0.02] border border-white/[0.07] text-xs text-[#94A8A0]">
+              <footer className="glass-card rounded-xl p-4 border border-white/[0.08] text-xs text-[#94A8A0]">
                 {draft.sourceNote || DEFAULT_INSIGHT_SOURCE_NOTE}
               </footer>
             </article>
