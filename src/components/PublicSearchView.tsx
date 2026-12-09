@@ -126,6 +126,7 @@ interface PublicSearchViewProps {
   isAdminAuthenticated: boolean;
   onGoToLogin: () => void;
   onGoToAdminDashboard: () => void;
+  onOpenInsights: () => void;
   onSelectServidorDrawer: (servidor: ServidorConsolidado) => void;
 }
 
@@ -138,6 +139,7 @@ export const PublicSearchView: React.FC<PublicSearchViewProps> = ({
   isAdminAuthenticated,
   onGoToLogin,
   onGoToAdminDashboard,
+  onOpenInsights,
   onSelectServidorDrawer,
 }) => {
   const { isLight, toggleTheme } = usePlatformTheme();
@@ -369,6 +371,16 @@ export const PublicSearchView: React.FC<PublicSearchViewProps> = ({
                 </select>
               </label>
             )}
+
+            <button
+              type="button"
+              onClick={onOpenInsights}
+              className="glass-card min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl border-[#7ec195]/30 hover:border-[#7ec195]/60 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+            >
+              <AppIcon name="sparkles-sample" size={14} primaryColor="#7ec195" />
+              <span className="sm:hidden">Insights</span>
+              <span className="hidden sm:inline">Insights &amp; Boletins</span>
+            </button>
 
             <button
               type="button"

@@ -65,8 +65,9 @@ function upsertCanonical(href: string): void {
 }
 
 export function updateRouteSeo(params: {
-  mode: 'public' | 'login' | 'admin';
+  mode: 'public' | 'insights' | 'login' | 'admin';
   activeMonthLabel?: string | null;
+  insightSlug?: string | null;
 }): void {
   if (typeof document === 'undefined') return;
 
@@ -79,6 +80,17 @@ export function updateRouteSeo(params: {
       'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
     );
     upsertCanonical(`${SITE_CONFIG.siteUrl}/`);
+  } else if (params.mode === 'insights') {
+    document.title =
+      'Insights & Boletins — Rodrigues Alves (AC) | Dados Públicos Explicados';
+    upsertMeta(
+      'robots',
+      'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+    );
+    const canonicalPath = params.insightSlug
+      ? `/insights/${params.insightSlug}`
+      : '/insights';
+    upsertCanonical(`${SITE_CONFIG.siteUrl}${canonicalPath}`);
   } else {
     document.title = 'Acesso Restrito';
     upsertMeta('robots', 'noindex, nofollow, noarchive');

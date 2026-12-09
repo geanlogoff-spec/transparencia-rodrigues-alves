@@ -99,7 +99,8 @@ export type NavigationTab =
   | 'charts'
   | 'servers'
   | 'comparison'
-  | 'reports';
+  | 'reports'
+  | 'insights';
 
 export interface KpiSummary {
   totalServidores: number;

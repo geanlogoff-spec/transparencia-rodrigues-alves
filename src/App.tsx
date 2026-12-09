@@ -53,6 +53,16 @@ const ReportsView = lazy(() =>
 const ServersTable = lazy(() =>
   import('./components/ServersTable').then((m) => ({ default: m.ServersTable }))
 );
+const AdminInsightsStudioView = lazy(() =>
+  import('./components/insights/AdminInsightsStudioView').then((m) => ({
+    default: m.AdminInsightsStudioView,
+  }))
+);
+const PublicInsightsView = lazy(() =>
+  import('./components/insights/PublicInsightsView').then((m) => ({
+    default: m.PublicInsightsView,
+  }))
+);
 import {
   checkCurrentSessionMfaRequirement,
   checkUserIsPlatformAdmin,
@@ -79,6 +89,7 @@ import {
 } from './types/payroll';
 import { calculateKpiSummary, filterServidores } from './utils/analytics';
 import {
+  extractInsightSlugFromPathname,
   navigateToAppRoute,
   normalizeCurrentRouteUrl,
   resolveRouteFromPathname,
@@ -92,7 +103,7 @@ import { parsePayrollCSVFile } from './utils/csvParser';
 import { formatBRL, formatInteger } from './utils/formatters';
 import { updateRouteSeo } from './utils/seoManager';
 
-type PortalViewMode = 'public' | 'login' | 'admin';
+type PortalViewMode = 'public' | 'insights' | 'login' | 'admin';
 
 interface NavSectionItem {
   id: NavigationTab;
@@ -160,6 +171,15 @@ const NAV_ITEMS: NavSectionItem[] = [
     requiresDataset: true,
   },
   {
+    id: 'insights',
+    label: 'Insights IA',
+    shortLabel: 'Insights',
+    description: 'Boletins, IA e flashcards',
+    group: 'gestao',
+    icon: 'sparkles-sample',
+    requiresDataset: false,
+  },
+  {
     id: 'import',
     label: 'Importar CSV',
     shortLabel: 'Arquivos',
@@ -188,7 +208,13 @@ export default function App() {
   const [pendingMfaFactorId, setPendingMfaFactorId] = useState<string | null>(null);
   const [portalMode, setPortalMode] = useState<PortalViewMode>(() => {
     const route = normalizeCurrentRouteUrl();
-    return route === 'admin' ? 'login' : 'public';
+    if (route === 'admin') return 'login';
+    if (route === 'insights') return 'insights';
+    return 'public';
+  });
+  const [insightSlug, setInsightSlug] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return extractInsightSlugFromPathname(window.location.pathname);
   });
   const [securityModalOpen, setSecurityModalOpen] = useState<boolean>(false);
   const [quickCommandOpen, setQuickCommandOpen] = useState<boolean>(false);
@@ -208,10 +234,28 @@ export default function App() {
     setMobileDrawerOpen(false);
     setSecurityModalOpen(false);
     setQuickCommandOpen(false);
+    setInsightSlug(null);
     navigateToAppRoute('public', { search: window.location.pathname === '/' ? window.location.search : '' });
     startTransition(() => {
       setPortalMode('public');
     });
+  }, []);
+
+  const goToInsightsView = useCallback((slug?: string) => {
+    setMobileDrawerOpen(false);
+    setSecurityModalOpen(false);
+    setQuickCommandOpen(false);
+    const cleanSlug = slug?.trim() || null;
+    setInsightSlug(cleanSlug);
+    navigateToAppRoute('insights', { insightSlug: cleanSlug });
+    startTransition(() => {
+      setPortalMode('insights');
+    });
+  }, []);
+
+  const handleSelectInsightSlug = useCallback((slug: string | null) => {
+    setInsightSlug(slug);
+    navigateToAppRoute('insights', { insightSlug: slug });
   }, []);
 
   const goToGestorView = useCallback(() => {
@@ -221,13 +265,20 @@ export default function App() {
     });
   }, [isAdminAuthenticated]);
 
-  // Sincroniza botões Voltar / Avançar do navegador entre `/` e `/gestor`
+  // Sincroniza botões Voltar / Avançar do navegador entre `/`, `/insights` e `/gestor`
   useEffect(() => {
     const handlePopState = () => {
       const route = resolveRouteFromPathname(window.location.pathname);
+      const nextSlug =
+        route === 'insights'
+          ? extractInsightSlugFromPathname(window.location.pathname)
+          : null;
+      setInsightSlug(nextSlug);
       startTransition(() => {
         if (route === 'admin') {
           setPortalMode(isAdminAuthenticated ? 'admin' : 'login');
+        } else if (route === 'insights') {
+          setPortalMode('insights');
         } else {
           setPortalMode('public');
         }
@@ -533,13 +584,14 @@ export default function App() {
     return publishedDatasets[0] || null;
   }, [publishedDatasets, publicDatasetId]);
 
-  // Atualiza dinamicamente título, canonical e diretiva robots (index em /, noindex em /gestor)
+  // Atualiza dinamicamente título, canonical e diretiva robots (index em / e /insights, noindex em /gestor)
   useEffect(() => {
     updateRouteSeo({
       mode: portalMode,
       activeMonthLabel: publicDataset?.label ?? null,
+      insightSlug,
     });
-  }, [portalMode, publicDataset?.label]);
+  }, [portalMode, publicDataset?.label, insightSlug]);
 
   const handleSelectPublicDatasetId = useCallback(
     (id: string) => {
@@ -884,6 +936,7 @@ export default function App() {
           isAdminAuthenticated={isAdminAuthenticated}
           onGoToLogin={goToGestorView}
           onGoToAdminDashboard={goToGestorView}
+          onOpenInsights={() => goToInsightsView()}
           onSelectServidorDrawer={setSelectedServidor}
         />
         <ServerDrawer
@@ -891,6 +944,27 @@ export default function App() {
           onClose={() => setSelectedServidor(null)}
         />
       </>
+    );
+  }
+
+  // 1B. RENDERIZAÇÃO DA PÁGINA EDITORIAL PÚBLICA (/insights e /insights/:slug)
+  if (portalMode === 'insights') {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#000000] flex items-center justify-center text-xs text-[#94A8A0]">
+            Carregando Insights &amp; Boletins...
+          </div>
+        }
+      >
+        <PublicInsightsView
+          initialSlug={insightSlug}
+          isAdminAuthenticated={isAdminAuthenticated}
+          onBackToSearch={goToPublicView}
+          onGoToAdmin={goToGestorView}
+          onSelectSlug={handleSelectInsightSlug}
+        />
+      </Suspense>
     );
   }
 
@@ -1603,9 +1677,17 @@ export default function App() {
               {(isLoadingInitialData && datasets.length === 0) ||
               (activeTab !== 'import' &&
                 activeTab !== 'comparison' &&
+                activeTab !== 'insights' &&
                 activeDataset?.servidoresLoaded === false) ? (
                 <ModuleSkeleton
                   variant={activeTab === 'servers' ? 'table' : 'dashboard'}
+                />
+              ) : activeTab === 'insights' ? (
+                <AdminInsightsStudioView
+                  activeDataset={activeDataset}
+                  datasets={datasets}
+                  onNotify={showNotification}
+                  onOpenPublicInsights={(slug) => goToInsightsView(slug)}
                 />
               ) : activeTab === 'import' || !activeDataset ? (
                 <ImportView
@@ -1701,13 +1783,16 @@ export default function App() {
 
       {/* BARRA INFERIOR MOBILE FLUTUANTE EM GLASSMORPHISM ELEGANTE (Sem piscada ao trocar de aba) */}
       {(() => {
-        const mobileItems = [
-          NAV_ITEMS[0],
-          NAV_ITEMS[1],
-          NAV_ITEMS[2],
-          NAV_ITEMS[3],
-          NAV_ITEMS[5],
-        ] as const;
+        const mobileTabIds: NavigationTab[] = [
+          'overview',
+          'servers',
+          'charts',
+          'insights',
+          'reports',
+        ];
+        const mobileItems = mobileTabIds
+          .map((id) => NAV_ITEMS.find((n) => n.id === id))
+          .filter((n): n is NavSectionItem => Boolean(n));
         const activeIdx = Math.max(
           0,
           mobileItems.findIndex((item) => item.id === activeTab)
