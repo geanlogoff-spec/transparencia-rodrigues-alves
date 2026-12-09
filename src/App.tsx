@@ -54,6 +54,7 @@ const ServersTable = lazy(() =>
   import('./components/ServersTable').then((m) => ({ default: m.ServersTable }))
 );
 import {
+  checkCurrentSessionMfaRequirement,
   checkUserIsPlatformAdmin,
   deleteCompetencia,
   fetchCompetenciasList,
@@ -66,6 +67,7 @@ import {
   toggleCompetenciaPublished,
   updateAdminPassword,
   updateCompetenciaMetadata,
+  verifyAdminMfaCode,
 } from './services/payrollRepository';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import {
@@ -177,12 +179,13 @@ export default function App() {
   const [activeDatasetId, setActiveDatasetId] = useState<string>('');
   const [publicDatasetId, setPublicDatasetId] = useState<string>('');
 
-  // Controle de Acesso Fail-Closed (somente via Supabase Auth + allowlist admin_profiles)
+  // Controle de Acesso Fail-Closed (somente via Supabase Auth + allowlist admin_profiles + MFA opcional)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(false);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(
     isSupabaseConfigured
   );
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [pendingMfaFactorId, setPendingMfaFactorId] = useState<string | null>(null);
   const [portalMode, setPortalMode] = useState<PortalViewMode>(() => {
     const route = normalizeCurrentRouteUrl();
     return route === 'admin' ? 'login' : 'public';
@@ -259,23 +262,19 @@ export default function App() {
             : ds
         )
       );
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Erro ao carregar registros da competência.';
-      setToastMessage(`Supabase: ${msg}`);
+    } catch {
+      setToastMessage('Não foi possível carregar os registros desta competência.');
     }
   }, []);
 
   const syncDatasetsFromSupabase = useCallback(
-    async (opts?: { forceRefreshCache?: boolean }) => {
+    async (opts?: { forceRefreshCache?: boolean; includeAdminFields?: boolean }) => {
       if (!isSupabaseConfigured) return;
       if (opts?.forceRefreshCache) {
         invalidateCompetenciaCache();
       }
       const remoteList = sortDatasetsChronologically(
-        await fetchCompetenciasList()
+        await fetchCompetenciasList(Boolean(opts?.includeAdminFields))
       );
       setDatasets(remoteList);
 
@@ -335,6 +334,7 @@ export default function App() {
         if (!active) return;
         setIsAdminAuthenticated(false);
         setAdminEmail(null);
+        setPendingMfaFactorId(null);
         setPortalMode((curr) => (curr === 'admin' ? 'login' : curr));
         setIsAuthChecking(false);
         return;
@@ -343,15 +343,38 @@ export default function App() {
       const check = await checkUserIsPlatformAdmin(userId);
       if (!active) return;
 
-      if (check.isAdmin) {
-        setIsAdminAuthenticated(true);
-        setAdminEmail(check.email || emailFallback || null);
-        if (resolveRouteFromPathname(window.location.pathname) === 'admin') {
-          setPortalMode('admin');
-        }
-      } else {
+      if (!check.isAdmin) {
         setIsAdminAuthenticated(false);
         setAdminEmail(null);
+        setPendingMfaFactorId(null);
+        try {
+          await signOutAdmin();
+        } catch {
+          // ignore
+        }
+        setIsAuthChecking(false);
+        return;
+      }
+
+      const mfaCheck = await checkCurrentSessionMfaRequirement();
+      if (!active) return;
+
+      if (mfaCheck.requiresMfa && mfaCheck.factorId) {
+        setIsAdminAuthenticated(false);
+        setAdminEmail(check.email || emailFallback || null);
+        setPendingMfaFactorId(mfaCheck.factorId);
+        if (resolveRouteFromPathname(window.location.pathname) === 'admin') {
+          setPortalMode('login');
+        }
+        setIsAuthChecking(false);
+        return;
+      }
+
+      setPendingMfaFactorId(null);
+      setIsAdminAuthenticated(true);
+      setAdminEmail(check.email || emailFallback || null);
+      if (resolveRouteFromPathname(window.location.pathname) === 'admin') {
+        setPortalMode('admin');
       }
       setIsAuthChecking(false);
     };
@@ -386,11 +409,9 @@ export default function App() {
         if (isSupabaseConfigured) {
           await syncDatasetsFromSupabase();
         }
-      } catch (err) {
+      } catch {
         if (!cancelled) {
-          const msg =
-            err instanceof Error ? err.message : 'Falha ao carregar base inicial.';
-          setToastMessage(`Aviso ao conectar ao banco: ${msg}`);
+          setToastMessage('Não foi possível carregar os dados no momento. Tente novamente em instantes.');
         }
       } finally {
         if (!cancelled) {
@@ -406,13 +427,52 @@ export default function App() {
     };
   }, [syncDatasetsFromSupabase]);
 
-  // Ao autenticar no painel /gestor, recarrega lista para exibir também folhas ocultas
+  // Ao autenticar no painel /gestor, recarrega lista com campos administrativos e folhas ocultas
   useEffect(() => {
     if (!isSupabaseConfigured || !isAdminAuthenticated) return;
-    void syncDatasetsFromSupabase().catch(() => {
+    void syncDatasetsFromSupabase({ includeAdminFields: true }).catch(() => {
       // mantém estado atual em caso de oscilação de rede
     });
   }, [isAdminAuthenticated, syncDatasetsFromSupabase]);
+
+  // Timeout automático por inatividade (30 min) no painel /gestor
+  useEffect(() => {
+    if (!isAdminAuthenticated) return;
+    const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+    let lastActivity = Date.now();
+    let timerId = 0;
+
+    const resetTimer = () => {
+      const now = Date.now();
+      if (now - lastActivity < 15_000 && timerId) return;
+      lastActivity = now;
+      window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        void signOutAdmin().catch(() => {});
+        setIsAdminAuthenticated(false);
+        setAdminEmail(null);
+        setPendingMfaFactorId(null);
+        setSecurityModalOpen(false);
+        setQuickCommandOpen(false);
+        setPortalMode('login');
+        setToastMessage('Sessão encerrada automaticamente por inatividade (30 min).');
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    resetTimer();
+    const events: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'scroll',
+      'touchstart',
+    ];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+
+    return () => {
+      window.clearTimeout(timerId);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [isAdminAuthenticated]);
 
   // Carregamento sob demanda sempre que o usuário troca o mês ativo ou público
   useEffect(() => {
@@ -513,9 +573,17 @@ export default function App() {
     email: string,
     password: string,
     rememberSession: boolean
-  ) => {
+  ): Promise<{ requiresMfa: boolean; factorId: string | null }> => {
     const result = await signInAdminWithEmail(email, password, rememberSession);
     setAdminEmail(result.email);
+
+    if (result.requiresMfa && result.factorId) {
+      setPendingMfaFactorId(result.factorId);
+      setIsAdminAuthenticated(false);
+      return { requiresMfa: true, factorId: result.factorId };
+    }
+
+    setPendingMfaFactorId(null);
     setIsAdminAuthenticated(true);
     navigateToAppRoute('admin', { replace: true });
     startTransition(() => {
@@ -524,12 +592,36 @@ export default function App() {
     if (datasets.length > 0 && activeTab === 'import') {
       setActiveTab('overview');
     }
-    showNotification(`Bem-vindo ao Painel Gestor (${result.email}).`);
+    showNotification('Acesso liberado ao Painel Gestor.');
+    return { requiresMfa: false, factorId: null };
   };
 
-  const handleUpdateSupabasePassword = async (newPassword: string) => {
-    await updateAdminPassword(newPassword);
-    showNotification('Senha atualizada com sucesso.');
+  const handleVerifyMfa = async (factorId: string, code: string) => {
+    await verifyAdminMfaCode(factorId, code);
+    setPendingMfaFactorId(null);
+    setIsAdminAuthenticated(true);
+    navigateToAppRoute('admin', { replace: true });
+    startTransition(() => {
+      setPortalMode('admin');
+    });
+    if (datasets.length > 0 && activeTab === 'import') {
+      setActiveTab('overview');
+    }
+    showNotification('Verificação em 2 etapas confirmada.');
+  };
+
+  const handleCancelMfa = () => {
+    setPendingMfaFactorId(null);
+    setAdminEmail(null);
+    void signOutAdmin().catch(() => {});
+  };
+
+  const handleUpdateSupabasePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ) => {
+    await updateAdminPassword(currentPassword, newPassword);
+    showNotification('Senha atualizada e outras sessões encerradas.');
   };
 
   const handleLogout = async () => {
@@ -541,10 +633,11 @@ export default function App() {
       }
       setAdminEmail(null);
     }
+    setPendingMfaFactorId(null);
     setIsAdminAuthenticated(false);
     goToPublicView();
     if (isSupabaseConfigured) {
-      void syncDatasetsFromSupabase().catch(() => {
+      void syncDatasetsFromSupabase({ includeAdminFields: false }).catch(() => {
         // ignore
       });
     }
@@ -820,7 +913,10 @@ export default function App() {
       >
         <LoginView
           authAvailable={isSupabaseConfigured}
+          pendingMfaFactorId={pendingMfaFactorId}
           onAuthenticate={handleSupabaseLogin}
+          onVerifyMfa={handleVerifyMfa}
+          onCancelMfa={handleCancelMfa}
           onBackToPublicSearch={goToPublicView}
         />
       </Suspense>

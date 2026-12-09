@@ -3,8 +3,6 @@ export type AppRoute = 'public' | 'admin';
 export const PUBLIC_ROUTE_PATH = '/';
 export const ADMIN_ROUTE_PATH = '/gestor';
 
-const ADMIN_ALIASES = new Set(['/gestor', '/admin', '/login', '/painel']);
-
 function normalizePathname(rawPath: string): string {
   const cleaned = (rawPath || '/').trim().toLowerCase().replace(/\/+$/, '');
   return cleaned || '/';
@@ -12,34 +10,31 @@ function normalizePathname(rawPath: string): string {
 
 /**
  * Resolve qual módulo da plataforma corresponde ao pathname atual da URL.
- * Aceita `/gestor` (rota oficial) e aliases `/admin`, `/login`, `/painel`.
+ * Aceita exclusivamente `/gestor` para o painel administrativo; qualquer outro
+ * caminho desconhecido (incluindo `/admin`, `/login`, `/painel`) é direcionado
+ * para a consulta pública (`/`).
  */
 export function resolveRouteFromPathname(pathname: string): AppRoute {
   const norm = normalizePathname(pathname);
-  if (
-    ADMIN_ALIASES.has(norm) ||
-    norm.startsWith('/gestor/') ||
-    norm.startsWith('/admin/')
-  ) {
+  if (norm === ADMIN_ROUTE_PATH) {
     return 'admin';
   }
   return 'public';
 }
 
 /**
- * Normaliza aliases como `/admin` ou `/login` para `/gestor` sem recarregar a página.
+ * Normaliza qualquer caminho desconhecido para `/` sem recarregar a página,
+ * mantendo apenas `/` e `/gestor` como rotas válidas.
  */
 export function normalizeCurrentRouteUrl(): AppRoute {
   if (typeof window === 'undefined') return 'public';
   const route = resolveRouteFromPathname(window.location.pathname);
   const norm = normalizePathname(window.location.pathname);
 
-  if (route === 'admin' && norm !== ADMIN_ROUTE_PATH) {
-    window.history.replaceState(
-      null,
-      '',
-      `${ADMIN_ROUTE_PATH}${window.location.search}${window.location.hash}`
-    );
+  if (route === 'public' && norm !== PUBLIC_ROUTE_PATH) {
+    window.history.replaceState(null, '', PUBLIC_ROUTE_PATH);
+  } else if (route === 'admin' && window.location.pathname !== ADMIN_ROUTE_PATH) {
+    window.history.replaceState(null, '', ADMIN_ROUTE_PATH);
   }
   return route;
 }
@@ -53,7 +48,8 @@ export function navigateToAppRoute(
 ): void {
   if (typeof window === 'undefined') return;
   const targetPath = route === 'admin' ? ADMIN_ROUTE_PATH : PUBLIC_ROUTE_PATH;
-  const search = options?.search ?? (route === 'public' ? window.location.search : '');
+  const search =
+    options?.search ?? (route === 'public' ? window.location.search : '');
   const nextUrl = `${targetPath}${search}`;
   const currentUrl = `${window.location.pathname}${window.location.search}`;
 

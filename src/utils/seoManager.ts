@@ -38,7 +38,7 @@ export const PUBLIC_FAQ_ITEMS: PublicFaqItem[] = [
   {
     question: 'Como enviar dicas, sugestões, correções ou denúncias sobre os dados?',
     answer:
-      'Clique em "Enviar mensagem" no Canal Aberto localizado no rodapé da página inicial ou escreva diretamente para rodriguesalvestransparente@tutamail.com.',
+      'Utilize o botão "Canal Aberto · Enviar e-mail" localizado no rodapé da página inicial para escolher a categoria (Dica, Sugestão, Crítica ou Denúncia) e enviar sua mensagem.',
   },
 ];
 

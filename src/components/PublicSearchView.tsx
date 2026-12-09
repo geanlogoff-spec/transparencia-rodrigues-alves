@@ -1119,13 +1119,7 @@ export const PublicSearchView: React.FC<PublicSearchViewProps> = ({
                 Canal Aberto:
               </span>
               <span className="text-[#94A8A0]">
-                Envie dicas, sugestões, críticas ou denúncias para{' '}
-                <a
-                  href={`mailto:${SITE_CONFIG.contactEmail}`}
-                  className="font-mono-num text-[#7ec195] hover:underline"
-                >
-                  {SITE_CONFIG.contactEmail}
-                </a>
+                Envie dicas, sugestões, críticas ou denúncias diretamente pela nossa central de contato.
               </span>
             </div>
 
@@ -1140,7 +1134,7 @@ export const PublicSearchView: React.FC<PublicSearchViewProps> = ({
                 primaryColor="#7ec195"
                 accentColor="#7ec195"
               />
-              <span>Enviar mensagem</span>
+              <span>Canal Aberto · Enviar e-mail</span>
             </button>
           </div>
 

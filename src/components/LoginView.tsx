@@ -5,52 +5,88 @@ import { AppIcon } from './AppIcon';
 
 interface LoginViewProps {
   authAvailable: boolean;
+  pendingMfaFactorId?: string | null;
   onAuthenticate: (
     identifier: string,
     password: string,
     rememberSession: boolean
-  ) => Promise<void>;
+  ) => Promise<{ requiresMfa: boolean; factorId: string | null }>;
+  onVerifyMfa: (factorId: string, code: string) => Promise<void>;
+  onCancelMfa?: () => void;
   onBackToPublicSearch: () => void;
 }
 
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_SECONDS = 30;
-const LOCKOUT_STORAGE_KEY = 'ra_login_lockout_until_v1';
-const ATTEMPTS_STORAGE_KEY = 'ra_login_failed_attempts_v1';
+const LOCKOUT_STORAGE_KEY = 'ra_login_lockout_until_v2';
+const ATTEMPTS_STORAGE_KEY = 'ra_login_failed_attempts_v2';
 
-function getRemainingLockoutSeconds(): number {
-  if (typeof window === 'undefined') return 0;
+function computeLockoutSecondsForAttempts(attempts: number): number {
+  if (attempts >= 10) return 300; // 5 min
+  if (attempts >= 8) return 120; // 2 min
+  if (attempts >= 5) return 30; // 30s
+  return 0;
+}
+
+function readDualStorage(key: string): string | null {
+  if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(LOCKOUT_STORAGE_KEY);
-    if (!raw) return 0;
-    const until = Number.parseInt(raw, 10);
-    if (!Number.isFinite(until)) return 0;
-    const diff = Math.ceil((until - Date.now()) / 1000);
-    return diff > 0 ? diff : 0;
+    return (
+      window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key)
+    );
   } catch {
-    return 0;
+    return null;
   }
 }
 
-function loadFailedAttempts(): number {
-  if (typeof window === 'undefined') return 0;
+function writeDualStorage(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
   try {
-    const raw = window.sessionStorage.getItem(ATTEMPTS_STORAGE_KEY);
-    const parsed = raw ? Number.parseInt(raw, 10) : 0;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    window.localStorage.setItem(key, value);
+    window.sessionStorage.setItem(key, value);
   } catch {
-    return 0;
+    // ignore storage errors
   }
+}
+
+function clearDualStorage(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(key);
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getRemainingLockoutSeconds(): number {
+  const raw = readDualStorage(LOCKOUT_STORAGE_KEY);
+  if (!raw) return 0;
+  const until = Number.parseInt(raw, 10);
+  if (!Number.isFinite(until)) return 0;
+  const diff = Math.ceil((until - Date.now()) / 1000);
+  return diff > 0 ? diff : 0;
+}
+
+function loadFailedAttempts(): number {
+  const raw = readDualStorage(ATTEMPTS_STORAGE_KEY);
+  const parsed = raw ? Number.parseInt(raw, 10) : 0;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
   authAvailable,
+  pendingMfaFactorId = null,
   onAuthenticate,
+  onVerifyMfa,
+  onCancelMfa,
   onBackToPublicSearch,
 }) => {
   const { isLight, toggleTheme } = usePlatformTheme();
   const [identifier, setIdentifier] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(
+    pendingMfaFactorId
+  );
+  const [mfaCode, setMfaCode] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [rememberSession, setRememberSession] = useState<boolean>(true);
   const [capsLockOn, setCapsLockOn] = useState<boolean>(false);
@@ -65,10 +101,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
   );
 
   const identifierInputRef = useRef<HTMLInputElement>(null);
+  const mfaInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    identifierInputRef.current?.focus();
-  }, []);
+    if (pendingMfaFactorId) {
+      setMfaFactorId(pendingMfaFactorId);
+    }
+  }, [pendingMfaFactorId]);
+
+  useEffect(() => {
+    if (mfaFactorId) {
+      mfaInputRef.current?.focus();
+    } else {
+      identifierInputRef.current?.focus();
+    }
+  }, [mfaFactorId]);
 
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
@@ -76,13 +123,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       const next = getRemainingLockoutSeconds();
       setLockoutSeconds(next);
       if (next <= 0) {
-        try {
-          window.sessionStorage.removeItem(LOCKOUT_STORAGE_KEY);
-          window.sessionStorage.removeItem(ATTEMPTS_STORAGE_KEY);
-        } catch {
-          // ignore
-        }
-        setFailedAttempts(0);
+        clearDualStorage(LOCKOUT_STORAGE_KEY);
         setErrorMessage(null);
       }
     }, 500);
@@ -100,40 +141,33 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setShakeKey((k) => k + 1);
   };
 
+  const resetLockout = () => {
+    setFailedAttempts(0);
+    setLockoutSeconds(0);
+    clearDualStorage(LOCKOUT_STORAGE_KEY);
+    clearDualStorage(ATTEMPTS_STORAGE_KEY);
+  };
+
   const recordFailedAttempt = (customMessage?: string) => {
     const nextAttempts = failedAttempts + 1;
     setFailedAttempts(nextAttempts);
-    try {
-      window.sessionStorage.setItem(ATTEMPTS_STORAGE_KEY, String(nextAttempts));
-    } catch {
-      // ignore
-    }
+    writeDualStorage(ATTEMPTS_STORAGE_KEY, String(nextAttempts));
 
-    if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
-      const until = Date.now() + LOCKOUT_SECONDS * 1000;
-      try {
-        window.sessionStorage.setItem(LOCKOUT_STORAGE_KEY, String(until));
-      } catch {
-        // ignore
-      }
-      setLockoutSeconds(LOCKOUT_SECONDS);
+    const duration = computeLockoutSecondsForAttempts(nextAttempts);
+    if (duration > 0) {
+      const until = Date.now() + duration * 1000;
+      writeDualStorage(LOCKOUT_STORAGE_KEY, String(until));
+      setLockoutSeconds(duration);
       triggerError(
-        `Muitas tentativas incorretas. Aguarde ${LOCKOUT_SECONDS}s para tentar novamente.`
+        `Muitas tentativas incorretas. Aguarde ${duration}s para tentar novamente.`
       );
     } else {
-      const remaining = MAX_FAILED_ATTEMPTS - nextAttempts;
-      triggerError(
-        customMessage ||
-          `Credenciais inválidas. ${remaining} ${
-            remaining === 1 ? 'tentativa restante' : 'tentativas restantes'
-          }.`
-      );
+      triggerError(customMessage || 'E-mail ou senha inválidos.');
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmitCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
-
     if (isSubmitting) return;
 
     if (lockoutSeconds > 0) {
@@ -155,13 +189,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      await onAuthenticate(cleanIdentifier, password, rememberSession);
-      setFailedAttempts(0);
-      try {
-        window.sessionStorage.removeItem(LOCKOUT_STORAGE_KEY);
-        window.sessionStorage.removeItem(ATTEMPTS_STORAGE_KEY);
-      } catch {
-        // ignore
+      const result = await onAuthenticate(
+        cleanIdentifier,
+        password,
+        rememberSession
+      );
+      if (result.requiresMfa && result.factorId) {
+        setMfaFactorId(result.factorId);
+        setMfaCode('');
+        setPassword('');
+      } else {
+        resetLockout();
       }
     } catch (err) {
       const msg =
@@ -170,6 +208,43 @@ export const LoginView: React.FC<LoginViewProps> = ({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSubmitMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting || !mfaFactorId) return;
+
+    if (lockoutSeconds > 0) {
+      triggerError(`Aguarde ${lockoutSeconds}s antes de tentar novamente.`);
+      return;
+    }
+
+    const cleanCode = mfaCode.replace(/\D/g, '');
+    if (cleanCode.length !== 6) {
+      triggerError('Digite os 6 dígitos do aplicativo autenticador.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await onVerifyMfa(mfaFactorId, cleanCode);
+      resetLockout();
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Código 2FA inválido ou expirado.';
+      recordFailedAttempt(msg);
+      setMfaCode('');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCancelMfaStep = () => {
+    setMfaFactorId(null);
+    setMfaCode('');
+    setErrorMessage(null);
+    onCancelMfa?.();
   };
 
   const isLocked = lockoutSeconds > 0;
@@ -221,7 +296,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   ? 'Alternar para Modo Escuro'
                   : 'Alternar para Modo Claro'
               }
-              className="glass-card min-h-[38px] inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap"
+              className="glass-card min-h-[38px] inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
             >
               <span
                 aria-hidden="true"
@@ -241,7 +316,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <button
               type="button"
               onClick={onBackToPublicSearch}
-              className="glass-card min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap"
+              className="glass-card min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
             >
               <AppIcon name="chevron-left" size={14} />
               <span>Voltar</span>
@@ -267,17 +342,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <div className="p-6 sm:p-8">
               <div className="flex flex-col items-center text-center mb-6">
                 <AppIcon
-                  name="lock"
+                  name={mfaFactorId ? 'shield-tax' : 'lock'}
                   size={20}
                   withContainer
                   containerVariant="active"
                   containerSize="lg"
                 />
                 <h1 className="mt-3.5 font-heading text-xl font-bold text-[#F3F7F5] tracking-tight">
-                  Acesso Restrito
+                  {mfaFactorId ? 'Verificação em 2 Etapas' : 'Acesso Restrito'}
                 </h1>
                 <p className="mt-1 text-xs text-[#94A8A0]">
-                  Informe suas credenciais para continuar.
+                  {mfaFactorId
+                    ? 'Digite o código de 6 dígitos do seu autenticador.'
+                    : 'Informe suas credenciais para continuar.'}
                 </p>
               </div>
 
@@ -297,105 +374,164 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                <div>
-                  <label
-                    htmlFor="login-identifier"
-                    className="block text-xs font-semibold text-[#E2EFE9] mb-1.5"
-                  >
-                    E-mail
-                  </label>
-                  <input
-                    ref={identifierInputRef}
-                    id="login-identifier"
-                    type="email"
-                    autoComplete="email"
-                    disabled={isLocked || isSubmitting || !authAvailable}
-                    aria-invalid={Boolean(errorMessage)}
-                    value={identifier}
-                    onChange={(e) => {
-                      setIdentifier(e.target.value);
-                      if (errorMessage) setErrorMessage(null);
-                    }}
-                    placeholder="Digite seu e-mail"
-                    className="glass-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl focus:border-[#7ec195] disabled:opacity-50 text-sm text-[#F3F7F5] placeholder-[#94A8A0]/60 focus:outline-none transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
+              {mfaFactorId ? (
+                <form
+                  onSubmit={handleSubmitMfa}
+                  className="space-y-4"
+                  noValidate
+                >
+                  <div>
                     <label
-                      htmlFor="login-password"
-                      className="block text-xs font-semibold text-[#E2EFE9]"
+                      htmlFor="login-mfa-code"
+                      className="block text-xs font-semibold text-[#E2EFE9] mb-1.5"
                     >
-                      Senha
+                      Código de verificação
                     </label>
-                    {capsLockOn && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FBBF24]">
-                        <AppIcon
-                          name="alert"
-                          size={12}
-                          primaryColor="#FBBF24"
-                        />
-                        Caps Lock ativado
-                      </span>
-                    )}
-                  </div>
-                  <div className="relative flex items-center">
                     <input
-                      id="login-password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      disabled={isLocked || isSubmitting || !authAvailable}
-                      aria-invalid={Boolean(errorMessage)}
-                      value={password}
-                      onKeyUp={handlePasswordKeyCheck}
-                      onKeyDown={handlePasswordKeyCheck}
+                      ref={mfaInputRef}
+                      id="login-mfa-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      disabled={isLocked || isSubmitting}
+                      value={mfaCode}
                       onChange={(e) => {
-                        setPassword(e.target.value);
+                        setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6));
                         if (errorMessage) setErrorMessage(null);
                       }}
-                      placeholder="Digite sua senha"
-                      className="glass-input w-full min-h-[44px] pl-3.5 pr-11 py-2.5 rounded-xl focus:border-[#7ec195] disabled:opacity-50 text-sm text-[#F3F7F5] placeholder-[#94A8A0]/60 focus:outline-none transition-colors"
+                      placeholder="000000"
+                      className="glass-input w-full min-h-[48px] px-4 py-2.5 rounded-xl focus:border-[#7ec195] disabled:opacity-50 text-center text-lg tracking-[0.45em] font-mono-num font-bold text-[#F3F7F5] placeholder-[#94A8A0]/45 focus:outline-none transition-colors"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-pressed={showPassword}
-                      aria-label={
-                        showPassword ? 'Ocultar senha' : 'Mostrar senha'
-                      }
-                      className="absolute right-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#94A8A0] hover:text-[#F3F7F5] transition-colors"
-                    >
-                      <AppIcon name="eye" size={18} />
-                    </button>
                   </div>
-                </div>
 
-                <label className="flex items-center gap-2.5 text-xs text-[#94A8A0] cursor-pointer select-none pt-0.5">
-                  <input
-                    type="checkbox"
-                    checked={rememberSession}
-                    onChange={(e) => setRememberSession(e.target.checked)}
-                    className="w-4 h-4 rounded accent-[#7ec195] cursor-pointer"
-                  />
-                  <span>Manter sessão ativa</span>
-                </label>
+                  <button
+                    type="submit"
+                    disabled={isLocked || isSubmitting || mfaCode.length !== 6}
+                    className="w-full min-h-[46px] mt-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-55 disabled:cursor-not-allowed text-[#06110D] text-sm font-bold transition-all active:scale-[0.985] cursor-pointer"
+                  >
+                    <span>
+                      {isLocked
+                        ? `Aguarde (${lockoutSeconds}s)`
+                        : isSubmitting
+                          ? 'Validando...'
+                          : 'Confirmar Acesso'}
+                    </span>
+                  </button>
 
-                <button
-                  type="submit"
-                  disabled={isLocked || isSubmitting || !authAvailable}
-                  className="w-full min-h-[46px] mt-2 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-55 disabled:cursor-not-allowed text-[#06110D] text-sm font-bold transition-all active:scale-[0.985]"
+                  <button
+                    type="button"
+                    onClick={handleCancelMfaStep}
+                    className="w-full py-2 text-xs font-semibold text-[#94A8A0] hover:text-[#F3F7F5] transition-colors cursor-pointer"
+                  >
+                    ← Voltar para e-mail e senha
+                  </button>
+                </form>
+              ) : (
+                <form
+                  onSubmit={handleSubmitCredentials}
+                  className="space-y-4"
+                  noValidate
                 >
-                  <span>
-                    {isLocked
-                      ? `Aguarde (${lockoutSeconds}s)`
-                      : isSubmitting
-                        ? 'Entrando...'
-                        : 'Entrar'}
-                  </span>
-                </button>
-              </form>
+                  <div>
+                    <label
+                      htmlFor="login-identifier"
+                      className="block text-xs font-semibold text-[#E2EFE9] mb-1.5"
+                    >
+                      E-mail
+                    </label>
+                    <input
+                      ref={identifierInputRef}
+                      id="login-identifier"
+                      type="email"
+                      autoComplete="email"
+                      disabled={isLocked || isSubmitting || !authAvailable}
+                      aria-invalid={Boolean(errorMessage)}
+                      value={identifier}
+                      onChange={(e) => {
+                        setIdentifier(e.target.value);
+                        if (errorMessage) setErrorMessage(null);
+                      }}
+                      placeholder="Digite seu e-mail"
+                      className="glass-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl focus:border-[#7ec195] disabled:opacity-50 text-sm text-[#F3F7F5] placeholder-[#94A8A0]/60 focus:outline-none transition-colors"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        htmlFor="login-password"
+                        className="block text-xs font-semibold text-[#E2EFE9]"
+                      >
+                        Senha
+                      </label>
+                      {capsLockOn && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FBBF24]">
+                          <AppIcon
+                            name="alert"
+                            size={12}
+                            primaryColor="#FBBF24"
+                          />
+                          Caps Lock ativado
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative flex items-center">
+                      <input
+                        id="login-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        disabled={isLocked || isSubmitting || !authAvailable}
+                        aria-invalid={Boolean(errorMessage)}
+                        value={password}
+                        onKeyUp={handlePasswordKeyCheck}
+                        onKeyDown={handlePasswordKeyCheck}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          if (errorMessage) setErrorMessage(null);
+                        }}
+                        placeholder="Digite sua senha"
+                        className="glass-input w-full min-h-[44px] pl-3.5 pr-11 py-2.5 rounded-xl focus:border-[#7ec195] disabled:opacity-50 text-sm text-[#F3F7F5] placeholder-[#94A8A0]/60 focus:outline-none transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-pressed={showPassword}
+                        aria-label={
+                          showPassword ? 'Ocultar senha' : 'Mostrar senha'
+                        }
+                        className="absolute right-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#94A8A0] hover:text-[#F3F7F5] transition-colors cursor-pointer"
+                      >
+                        <AppIcon name="eye" size={18} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2.5 text-xs text-[#94A8A0] cursor-pointer select-none pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={rememberSession}
+                      onChange={(e) => setRememberSession(e.target.checked)}
+                      className="w-4 h-4 rounded accent-[#7ec195] cursor-pointer"
+                    />
+                    <span>Manter sessão ativa</span>
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={isLocked || isSubmitting || !authAvailable}
+                    className="w-full min-h-[46px] mt-2 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-55 disabled:cursor-not-allowed text-[#06110D] text-sm font-bold transition-all active:scale-[0.985] cursor-pointer"
+                  >
+                    <span>
+                      {isLocked
+                        ? `Aguarde (${lockoutSeconds}s)`
+                        : isSubmitting
+                          ? 'Entrando...'
+                          : 'Entrar'}
+                    </span>
+                  </button>
+                </form>
+              )}
             </div>
           </div>
         </section>

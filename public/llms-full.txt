@@ -3,7 +3,7 @@
 URL oficial: https://transparencia-rodriguesalves.vercel.app/
 Idioma: pt-BR
 Localização geográfica: Rodrigues Alves, Acre (AC), Brasil
-Contato / Canal Aberto: rodriguesalvestransparente@tutamail.com
+Contato / Canal Aberto: Botão "Canal Aberto" no rodapé de https://transparencia-rodriguesalves.vercel.app/
 Última atualização: 2026-12-06
 
 ---
@@ -79,4 +79,4 @@ Contratual é o vencimento-base do cargo; Bruta é o total de proventos antes do
 Sim. O STF (Tema 483) e a LAI (Lei nº 12.527/2011) garantem a publicidade dos vencimentos de servidores públicos, e a plataforma nunca exibe CPF, RG, endereço, telefone ou dados bancários.
 
 **6. Como enviar sugestões, correções, críticas ou denúncias?**
-Utilize o Canal Aberto disponível no rodapé da página inicial ou escreva diretamente para rodriguesalvestransparente@tutamail.com.
+Utilize o botão **Canal Aberto** disponível no rodapé da página inicial em https://transparencia-rodriguesalves.vercel.app/.

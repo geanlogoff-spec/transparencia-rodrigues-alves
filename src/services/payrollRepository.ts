@@ -6,14 +6,19 @@ import {
   ServidorConsolidado,
 } from '../types/payroll';
 import { buildStandardCompetenciaMeta, CompetenciaInput } from '../utils/competencia';
-import { isSupabaseConfigured, requireSupabase, setAuthPersistence } from './supabaseClient';
+import {
+  createEphemeralAuthClient,
+  isSupabaseConfigured,
+  requireSupabase,
+  setAuthPersistence,
+} from './supabaseClient';
 
 interface CompetenciaRow {
   id: string;
   competencia_key: string;
   label: string;
   file_name: string;
-  original_file_name: string | null;
+  original_file_name?: string | null;
   competencia_month: number;
   competencia_year: number;
   folha_type: FolhaType;
@@ -24,11 +29,33 @@ interface CompetenciaRow {
   total_bruto: number | string;
   total_liquido: number | string;
   total_encargos_patronais: number | string;
-  warnings: unknown;
+  warnings?: unknown;
   published_in_public: boolean;
   is_default_public: boolean;
   imported_at: string;
 }
+
+const COMPETENCIA_PUBLIC_COLUMNS = [
+  'id',
+  'competencia_key',
+  'label',
+  'file_name',
+  'competencia_month',
+  'competencia_year',
+  'folha_type',
+  'encoding',
+  'total_raw_rows',
+  'total_servidores',
+  'total_orgaos',
+  'total_bruto',
+  'total_liquido',
+  'total_encargos_patronais',
+  'published_in_public',
+  'is_default_public',
+  'imported_at',
+].join(',');
+
+const COMPETENCIA_ADMIN_COLUMNS = `${COMPETENCIA_PUBLIC_COLUMNS},original_file_name,warnings`;
 
 interface ServidorRow {
   competencia_id: string;
@@ -292,7 +319,28 @@ type AuditAction =
   | 'competencia_toggle_public'
   | 'competencia_set_default'
   | 'competencia_delete'
-  | 'password_update';
+  | 'password_update'
+  | 'mfa_enrolled'
+  | 'mfa_unenrolled'
+  | 'sessions_revoked';
+
+export interface AdminSignInResult {
+  email: string;
+  requiresMfa: boolean;
+  factorId: string | null;
+}
+
+export interface AdminMfaStatus {
+  enabled: boolean;
+  factorId: string | null;
+  friendlyName: string | null;
+}
+
+export interface AdminMfaEnrollData {
+  factorId: string;
+  qrCode: string;
+  secret: string;
+}
 
 async function recordAuditLog(
   action: AuditAction,
@@ -320,11 +368,46 @@ async function recordAuditLog(
   }
 }
 
+async function verifyCurrentPasswordStateless(
+  email: string,
+  currentPassword: string
+): Promise<void> {
+  const ephemeral = createEphemeralAuthClient();
+  const { error } = await ephemeral.auth.signInWithPassword({
+    email: email.trim(),
+    password: currentPassword,
+  });
+  if (error) {
+    throw new Error('A senha atual informada está incorreta.');
+  }
+}
+
+export async function checkCurrentSessionMfaRequirement(): Promise<{
+  requiresMfa: boolean;
+  factorId: string | null;
+}> {
+  if (!isSupabaseConfigured) return { requiresMfa: false, factorId: null };
+  const client = requireSupabase();
+  const { data: aalData, error: aalError } =
+    await client.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aalError || !aalData) {
+    return { requiresMfa: false, factorId: null };
+  }
+  if (aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
+    const { data: factors } = await client.auth.mfa.listFactors();
+    const verifiedTotp = factors?.totp?.find((f) => f.status === 'verified');
+    if (verifiedTotp) {
+      return { requiresMfa: true, factorId: verifiedTotp.id };
+    }
+  }
+  return { requiresMfa: false, factorId: null };
+}
+
 export async function signInAdminWithEmail(
   email: string,
   password: string,
   rememberSession = true
-): Promise<{ email: string }> {
+): Promise<AdminSignInResult> {
   const client = requireSupabase();
   setAuthPersistence(rememberSession);
 
@@ -343,16 +426,149 @@ export async function signInAdminWithEmail(
     throw new Error('Acesso não autorizado. Verifique suas credenciais.');
   }
 
-  return { email: adminCheck.email || data.user.email || email.trim() };
+  const mfaCheck = await checkCurrentSessionMfaRequirement();
+  return {
+    email: adminCheck.email || data.user.email || email.trim(),
+    requiresMfa: mfaCheck.requiresMfa,
+    factorId: mfaCheck.factorId,
+  };
 }
 
-export async function updateAdminPassword(newPassword: string): Promise<void> {
+export async function verifyAdminMfaCode(
+  factorId: string,
+  code: string
+): Promise<void> {
   const client = requireSupabase();
+  const cleanCode = code.replace(/\D/g, '');
+  if (cleanCode.length !== 6) {
+    throw new Error('Informe o código de 6 dígitos do aplicativo autenticador.');
+  }
+
+  const { data: challenge, error: chErr } = await client.auth.mfa.challenge({
+    factorId,
+  });
+  if (chErr || !challenge) {
+    throw new Error('Não foi possível iniciar a validação em 2 etapas.');
+  }
+
+  const { error: verErr } = await client.auth.mfa.verify({
+    factorId,
+    challengeId: challenge.id,
+    code: cleanCode,
+  });
+  if (verErr) {
+    throw new Error('Código 2FA inválido ou expirado. Tente novamente.');
+  }
+}
+
+export async function getAdminMfaStatus(): Promise<AdminMfaStatus> {
+  const client = requireSupabase();
+  const { data, error } = await client.auth.mfa.listFactors();
+  if (error || !data) {
+    return { enabled: false, factorId: null, friendlyName: null };
+  }
+  const verified = data.totp.find((f) => f.status === 'verified');
+  if (!verified) {
+    return { enabled: false, factorId: null, friendlyName: null };
+  }
+  return {
+    enabled: true,
+    factorId: verified.id,
+    friendlyName: verified.friendly_name || 'Autenticador (TOTP)',
+  };
+}
+
+export async function enrollAdminMfaTotp(): Promise<AdminMfaEnrollData> {
+  const client = requireSupabase();
+  // Remove eventuais fatores pendentes não verificados para evitar conflito
+  const existing = await client.auth.mfa.listFactors();
+  if (existing.data?.all) {
+    for (const f of existing.data.all) {
+      if (f.status !== 'verified') {
+        await client.auth.mfa.unenroll({ factorId: f.id });
+      }
+    }
+  }
+
+  const { data, error } = await client.auth.mfa.enroll({
+    factorType: 'totp',
+    issuer: 'Transparencia Rodrigues Alves',
+    friendlyName: 'Autenticador Gestor',
+  });
+  if (error || !data?.totp) {
+    throw new Error('Não foi possível gerar o QR Code de 2FA.');
+  }
+  return {
+    factorId: data.id,
+    qrCode: data.totp.qr_code,
+    secret: data.totp.secret,
+  };
+}
+
+export async function confirmAdminMfaEnroll(
+  factorId: string,
+  code: string
+): Promise<void> {
+  await verifyAdminMfaCode(factorId, code);
+  await recordAuditLog('mfa_enrolled', null, null, { factor_type: 'totp' });
+}
+
+export async function unenrollAdminMfaFactor(
+  factorId: string,
+  currentPassword: string
+): Promise<void> {
+  const client = requireSupabase();
+  const {
+    data: { user },
+  } = await client.auth.getUser();
+  if (!user?.email) {
+    throw new Error('Sessão inválida. Faça login novamente.');
+  }
+  await verifyCurrentPasswordStateless(user.email, currentPassword);
+
+  const { error } = await client.auth.mfa.unenroll({ factorId });
+  if (error) {
+    throw new Error('Não foi possível desativar a verificação em 2 etapas.');
+  }
+  await recordAuditLog('mfa_unenrolled', null, null, { factor_type: 'totp' });
+}
+
+export async function updateAdminPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const client = requireSupabase();
+  const {
+    data: { user },
+  } = await client.auth.getUser();
+  if (!user?.email) {
+    throw new Error('Sessão inválida. Faça login novamente.');
+  }
+
+  // Exige reautenticação da senha atual antes de permitir a troca
+  await verifyCurrentPasswordStateless(user.email, currentPassword);
+
   const { error } = await client.auth.updateUser({ password: newPassword });
   if (error) {
     throw new Error(error.message || 'Não foi possível atualizar a senha.');
   }
-  await recordAuditLog('password_update', null, null, {});
+
+  // Revoga sessões abertas em outros dispositivos após troca de senha
+  try {
+    await client.auth.signOut({ scope: 'others' });
+  } catch {
+    // mantém a troca de senha concluída
+  }
+  await recordAuditLog('password_update', null, null, { revoked_other_sessions: true });
+}
+
+export async function signOutOtherSessions(): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.auth.signOut({ scope: 'others' });
+  if (error) {
+    throw new Error('Não foi possível encerrar as outras sessões.');
+  }
+  await recordAuditLog('sessions_revoked', null, null, { scope: 'others' });
 }
 
 export async function signOutAdmin(): Promise<void> {
@@ -361,13 +577,19 @@ export async function signOutAdmin(): Promise<void> {
   await client.auth.signOut();
 }
 
-export async function fetchCompetenciasList(): Promise<PayrollDataset[]> {
+export async function fetchCompetenciasList(
+  includeAdminFields = false
+): Promise<PayrollDataset[]> {
   const client = requireSupabase();
+  const selectCols = includeAdminFields
+    ? COMPETENCIA_ADMIN_COLUMNS
+    : COMPETENCIA_PUBLIC_COLUMNS;
+
   const rows = await fetchAllPaginatedRows<CompetenciaRow>({
     fetchPage: async (from, to, includeCount) => {
       const res = await client
         .from('competencias')
-        .select('*', includeCount ? { count: 'exact' } : undefined)
+        .select(selectCols, includeCount ? { count: 'exact' } : undefined)
         .order('competencia_year', { ascending: false })
         .order('competencia_month', { ascending: false })
         .order('folha_type', { ascending: true })
@@ -379,7 +601,7 @@ export async function fetchCompetenciasList(): Promise<PayrollDataset[]> {
       }
 
       return {
-        rows: (res.data || []) as CompetenciaRow[],
+        rows: (res.data || []) as unknown as CompetenciaRow[],
         totalCount: includeCount ? (res.count ?? null) : null,
       };
     },

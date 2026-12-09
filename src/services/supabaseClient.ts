@@ -88,3 +88,20 @@ export function requireSupabase(): SupabaseClient {
   }
   return supabase;
 }
+
+/**
+ * Cliente isolado sem persistência usado apenas para revalidar a senha atual
+ * antes de ações sensíveis (sem sobrescrever nem rebaixar a sessão aal2 ativa).
+ */
+export function createEphemeralAuthClient(): SupabaseClient {
+  if (!isSupabaseConfigured) {
+    throw new Error('Serviço de dados indisponível no momento.');
+  }
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}

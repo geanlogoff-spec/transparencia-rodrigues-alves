@@ -1,17 +1,29 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePlatformTheme } from '../context/ThemeContext';
+import {
+  AdminMfaEnrollData,
+  AdminMfaStatus,
+  confirmAdminMfaEnroll,
+  enrollAdminMfaTotp,
+  getAdminMfaStatus,
+  signOutOtherSessions,
+  unenrollAdminMfaFactor,
+} from '../services/payrollRepository';
 import { PayrollDataset } from '../types/payroll';
 import { formatInteger } from '../utils/formatters';
 import { AppIcon } from './AppIcon';
 
-type ModalTab = 'password' | 'preferences';
+type ModalTab = 'password' | 'mfa' | 'preferences';
 
 interface AdminAccessModalProps {
   isOpen: boolean;
   onClose: () => void;
   authenticatedEmail?: string | null;
-  onUpdateSupabasePassword: (newPassword: string) => Promise<void>;
+  onUpdateSupabasePassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<void>;
   datasets: PayrollDataset[];
   publicDatasetId: string;
   onSelectPublicDatasetId: (id: string) => void;
@@ -32,24 +44,63 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
 }) => {
   const { theme, setTheme } = usePlatformTheme();
   const [activeTab, setActiveTab] = useState<ModalTab>('password');
+
+  // Estado de troca de senha (com senha atual obrigatória)
+  const [currentPassword, setCurrentPassword] = useState<string>('');
   const [newPassword, setNewPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showPass, setShowPass] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [revokingSessions, setRevokingSessions] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
 
+  // Estado de 2FA (TOTP)
+  const [mfaStatus, setMfaStatus] = useState<AdminMfaStatus>({
+    enabled: false,
+    factorId: null,
+    friendlyName: null,
+  });
+  const [mfaLoading, setMfaLoading] = useState<boolean>(false);
+  const [enrollData, setEnrollData] = useState<AdminMfaEnrollData | null>(null);
+  const [totpCode, setTotpCode] = useState<string>('');
+  const [disablePassword, setDisablePassword] = useState<string>('');
+  const [showDisableForm, setShowDisableForm] = useState<boolean>(false);
+  const [copiedSecret, setCopiedSecret] = useState<boolean>(false);
+  const [mfaFeedback, setMfaFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
   useEffect(() => {
-    if (isOpen) {
-      setActiveTab('password');
-      setNewPassword('');
-      setConfirmPassword('');
-      setShowPass(false);
-      setFeedback(null);
-      setIsSaving(false);
-    }
+    if (!isOpen) return;
+    setActiveTab('password');
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setShowPass(false);
+    setFeedback(null);
+    setIsSaving(false);
+    setEnrollData(null);
+    setTotpCode('');
+    setDisablePassword('');
+    setShowDisableForm(false);
+    setMfaFeedback(null);
+
+    let active = true;
+    getAdminMfaStatus()
+      .then((status) => {
+        if (active) setMfaStatus(status);
+      })
+      .catch(() => {
+        // mantém status padrão
+      });
+
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   useEffect(() => {
@@ -69,17 +120,25 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   if (!isOpen) return null;
 
   const trimmedPass = newPassword.trim();
+  const hasCurrent = currentPassword.trim().length > 0;
   const hasMinLength = trimmedPass.length >= 10;
   const hasLetter = /[a-zA-Z]/.test(trimmedPass);
   const hasDigit = /\d/.test(trimmedPass);
   const passwordsMatch =
     trimmedPass.length > 0 && trimmedPass === confirmPassword.trim();
   const isPasswordValid =
-    hasMinLength && hasLetter && hasDigit && passwordsMatch;
+    hasCurrent && hasMinLength && hasLetter && hasDigit && passwordsMatch;
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSavePassword = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (!hasCurrent) {
+      setFeedback({
+        type: 'error',
+        message: 'Informe sua senha atual para confirmar a alteração.',
+      });
+      return;
+    }
     if (!hasMinLength || !hasLetter || !hasDigit) {
       setFeedback({
         type: 'error',
@@ -99,12 +158,14 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
     setIsSaving(true);
     setFeedback(null);
     try {
-      await onUpdateSupabasePassword(trimmedPass);
+      await onUpdateSupabasePassword(currentPassword, trimmedPass);
+      setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setFeedback({
         type: 'success',
-        message: 'Senha administrativa atualizada com sucesso!',
+        message:
+          'Senha atualizada com sucesso! Outras sessões abertas foram encerradas.',
       });
     } catch (err) {
       setFeedback({
@@ -114,6 +175,118 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
       });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    setRevokingSessions(true);
+    setFeedback(null);
+    try {
+      await signOutOtherSessions();
+      setFeedback({
+        type: 'success',
+        message: 'Todas as outras sessões em outros dispositivos foram encerradas.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível encerrar outras sessões.',
+      });
+    } finally {
+      setRevokingSessions(false);
+    }
+  };
+
+  const handleStartMfaEnroll = async () => {
+    setMfaLoading(true);
+    setMfaFeedback(null);
+    try {
+      const data = await enrollAdminMfaTotp();
+      setEnrollData(data);
+      setTotpCode('');
+    } catch (err) {
+      setMfaFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Falha ao iniciar configuração do 2FA.',
+      });
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
+  const handleConfirmMfaEnroll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!enrollData) return;
+    setMfaLoading(true);
+    setMfaFeedback(null);
+    try {
+      await confirmAdminMfaEnroll(enrollData.factorId, totpCode);
+      const updated = await getAdminMfaStatus();
+      setMfaStatus(updated);
+      setEnrollData(null);
+      setTotpCode('');
+      setMfaFeedback({
+        type: 'success',
+        message:
+          'Verificação em 2 etapas (2FA) ativada! A partir de agora o login e o banco exigirão seu código autenticador.',
+      });
+    } catch (err) {
+      setMfaFeedback({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Código 2FA inválido.',
+      });
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
+  const handleDisableMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaStatus.factorId) return;
+    if (!disablePassword.trim()) {
+      setMfaFeedback({
+        type: 'error',
+        message: 'Informe sua senha atual para desativar o 2FA.',
+      });
+      return;
+    }
+    setMfaLoading(true);
+    setMfaFeedback(null);
+    try {
+      await unenrollAdminMfaFactor(mfaStatus.factorId, disablePassword);
+      setMfaStatus({ enabled: false, factorId: null, friendlyName: null });
+      setDisablePassword('');
+      setShowDisableForm(false);
+      setMfaFeedback({
+        type: 'success',
+        message: 'Verificação em 2 etapas desativada.',
+      });
+    } catch (err) {
+      setMfaFeedback({
+        type: 'error',
+        message:
+          err instanceof Error ? err.message : 'Não foi possível desativar o 2FA.',
+      });
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
+  const handleCopySecret = async () => {
+    if (!enrollData?.secret) return;
+    try {
+      await navigator.clipboard.writeText(enrollData.secret);
+      setCopiedSecret(true);
+      window.setTimeout(() => setCopiedSecret(false), 2000);
+    } catch {
+      // ignore clipboard errors
     }
   };
 
@@ -134,7 +307,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[520px] max-h-[90dvh] sm:max-h-[85dvh] flex flex-col bg-[#080E0C] border-t sm:border border-white/15 shadow-2xl rounded-t-2xl sm:rounded-2xl overflow-hidden text-[#F3F7F5] ra-modal-enter"
+        className="w-full sm:max-w-[540px] max-h-[90dvh] sm:max-h-[86dvh] flex flex-col bg-[#080E0C] border-t sm:border border-white/15 shadow-2xl rounded-t-2xl sm:rounded-2xl overflow-hidden text-[#F3F7F5] ra-modal-enter"
       >
         {/* Indicador discreto de bottom-sheet no mobile */}
         <div
@@ -164,7 +337,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                 Segurança &amp; Consulta Pública
               </h2>
               <p className="text-[11px] text-[#94A8A0] truncate">
-                Conta do gestor, competência padrão e aparência
+                Senha, verificação 2FA, competência padrão e aparência
               </p>
             </div>
           </div>
@@ -179,19 +352,19 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
           </button>
         </div>
 
-        {/* Barra Segmentada de 2 Abas (mantém o modal compacto no desktop e mobile) */}
+        {/* Barra Segmentada de 3 Abas Compactas */}
         <div className="shrink-0 px-4 sm:px-5 pt-3 pb-2.5 border-b border-white/[0.06]">
           <div
             role="tablist"
             aria-label="Seções de configuração"
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-xl glass-input"
+            className="grid grid-cols-3 gap-1 p-1 rounded-xl glass-input"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'password'}
               onClick={() => setActiveTab('password')}
-              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`min-h-[36px] px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === 'password'
                   ? 'glass-card-accent text-[#7ec195]'
                   : 'text-[#94A8A0] hover:text-[#F3F7F5]'
@@ -199,10 +372,32 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
             >
               <AppIcon
                 name="lock"
-                size={14}
+                size={13}
                 primaryColor={activeTab === 'password' ? '#7ec195' : 'currentColor'}
               />
-              <span>Senha &amp; Conta</span>
+              <span>Senha</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'mfa'}
+              onClick={() => setActiveTab('mfa')}
+              className={`min-h-[36px] px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                activeTab === 'mfa'
+                  ? 'glass-card-accent text-[#7ec195]'
+                  : 'text-[#94A8A0] hover:text-[#F3F7F5]'
+              }`}
+            >
+              <AppIcon
+                name="shield-tax"
+                size={13}
+                primaryColor={activeTab === 'mfa' ? '#7ec195' : 'currentColor'}
+              />
+              <span>2FA</span>
+              {mfaStatus.enabled && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[#7ec195]" />
+              )}
             </button>
 
             <button
@@ -210,7 +405,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
               role="tab"
               aria-selected={activeTab === 'preferences'}
               onClick={() => setActiveTab('preferences')}
-              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`min-h-[36px] px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === 'preferences'
                   ? 'glass-card-accent text-[#7ec195]'
                   : 'text-[#94A8A0] hover:text-[#F3F7F5]'
@@ -218,12 +413,12 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
             >
               <AppIcon
                 name="globe"
-                size={14}
+                size={13}
                 primaryColor={
                   activeTab === 'preferences' ? '#7ec195' : 'currentColor'
                 }
               />
-              <span>Consulta &amp; Tema</span>
+              <span>Consulta</span>
             </button>
           </div>
         </div>
@@ -231,10 +426,10 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
         {/* Corpo com Rolagem Independente */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
           {activeTab === 'password' ? (
-            <form onSubmit={handleSave} className="space-y-4" noValidate>
-              {/* Cartão da Conta Autenticada */}
-              <div className="glass-card p-3.5 rounded-xl flex items-center justify-between gap-3">
-                <div className="min-w-0">
+            <form onSubmit={handleSavePassword} className="space-y-3.5" noValidate>
+              {/* Cartão da Conta Autenticada + Revogar Outras Sessões */}
+              <div className="glass-card p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
                   <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#94A8A0]">
                     Conta autenticada
                   </span>
@@ -245,10 +440,14 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                     {authenticatedEmail || 'Gestor autenticado'}
                   </p>
                 </div>
-                <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg glass-card-accent text-[10px] font-bold text-[#7ec195]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#7ec195]" />
-                  Sessão ativa
-                </span>
+                <button
+                  type="button"
+                  disabled={revokingSessions}
+                  onClick={handleRevokeOtherSessions}
+                  className="shrink-0 glass-input hover:border-[#7ec195]/45 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#94A8A0] hover:text-[#F3F7F5] disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  {revokingSessions ? 'Encerrando...' : 'Desconectar outros'}
+                </button>
               </div>
 
               {feedback && (
@@ -264,7 +463,40 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                 </div>
               )}
 
-              {/* Campos de Senha Simétricos (rótulos curtos de 1 linha) */}
+              {/* Senha Atual (Reautenticação Obrigatória) */}
+              <div>
+                <label
+                  htmlFor="admin-current-password"
+                  className="block text-xs font-semibold text-[#E2EFE9] mb-1.5"
+                >
+                  Senha atual
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="admin-current-password"
+                    type={showPass ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => {
+                      setCurrentPassword(e.target.value);
+                      if (feedback) setFeedback(null);
+                    }}
+                    placeholder="Digite sua senha atual para confirmar"
+                    className="glass-input w-full min-h-[42px] pl-3 pr-10 py-2 rounded-xl focus:border-[#7ec195] text-xs sm:text-sm font-mono-num text-[#F3F7F5] placeholder-[#94A8A0]/60 focus:outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((s) => !s)}
+                    className="absolute right-2 min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[#94A8A0] hover:text-[#F3F7F5] transition-colors cursor-pointer"
+                    aria-label={showPass ? 'Ocultar senhas' : 'Mostrar senhas'}
+                    aria-pressed={showPass}
+                  >
+                    <AppIcon name="eye" size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Campos de Nova Senha Simétricos */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="min-w-0">
                   <label
@@ -273,29 +505,18 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                   >
                     Nova senha
                   </label>
-                  <div className="relative flex items-center">
-                    <input
-                      id="admin-new-password"
-                      type={showPass ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={newPassword}
-                      onChange={(e) => {
-                        setNewPassword(e.target.value);
-                        if (feedback) setFeedback(null);
-                      }}
-                      placeholder="Mín. 10 caracteres"
-                      className="glass-input w-full min-h-[42px] pl-3 pr-10 py-2 rounded-xl focus:border-[#7ec195] text-xs sm:text-sm font-mono-num text-[#F3F7F5] placeholder-[#94A8A0]/60 focus:outline-none transition-colors"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPass((s) => !s)}
-                      className="absolute right-2 min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[#94A8A0] hover:text-[#F3F7F5] transition-colors cursor-pointer"
-                      aria-label={showPass ? 'Ocultar senhas' : 'Mostrar senhas'}
-                      aria-pressed={showPass}
-                    >
-                      <AppIcon name="eye" size={16} />
-                    </button>
-                  </div>
+                  <input
+                    id="admin-new-password"
+                    type={showPass ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      if (feedback) setFeedback(null);
+                    }}
+                    placeholder="Mín. 10 caracteres"
+                    className="glass-input w-full min-h-[42px] px-3 py-2 rounded-xl focus:border-[#7ec195] text-xs sm:text-sm font-mono-num text-[#F3F7F5] placeholder-[#94A8A0]/60 focus:outline-none transition-colors"
+                  />
                 </div>
 
                 <div className="min-w-0">
@@ -340,7 +561,10 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
               <div className="pt-1 flex justify-end">
                 <button
                   type="submit"
-                  disabled={isSaving || (trimmedPass.length > 0 && !isPasswordValid)}
+                  disabled={
+                    isSaving ||
+                    ((trimmedPass.length > 0 || hasCurrent) && !isPasswordValid)
+                  }
                   className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-55 disabled:cursor-not-allowed text-[#06110D] text-xs font-bold transition-all active:scale-[0.985] cursor-pointer"
                 >
                   <AppIcon
@@ -353,6 +577,191 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                 </button>
               </div>
             </form>
+          ) : activeTab === 'mfa' ? (
+            <div className="space-y-4">
+              {mfaFeedback && (
+                <div
+                  role={mfaFeedback.type === 'error' ? 'alert' : 'status'}
+                  className={
+                    mfaFeedback.type === 'error'
+                      ? 'p-3 rounded-xl bg-[#281111]/85 border border-[#F87171]/40 text-xs text-[#F87171] font-medium'
+                      : 'glass-card-accent p-3 rounded-xl text-xs text-[#7ec195] font-medium'
+                  }
+                >
+                  {mfaFeedback.message}
+                </div>
+              )}
+
+              <section className="glass-card p-4 rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AppIcon name="shield-tax" size={17} primaryColor="#7ec195" />
+                    <h3 className="text-xs sm:text-sm font-bold text-[#F3F7F5]">
+                      Verificação em 2 Etapas (TOTP)
+                    </h3>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                      mfaStatus.enabled
+                        ? 'glass-card-accent text-[#7ec195] border-[#7ec195]/45'
+                        : 'glass-input text-[#94A8A0] border-white/[0.1]'
+                    }`}
+                  >
+                    {mfaStatus.enabled ? 'Ativo (AAL2)' : 'Desativado'}
+                  </span>
+                </div>
+
+                <p className="text-xs text-[#94A8A0] leading-relaxed">
+                  Protege o painel e o banco de dados exigindo um código de 6
+                  dígitos gerado no <strong className="text-[#F3F7F5]">Google Authenticator</strong>,{' '}
+                  <strong className="text-[#F3F7F5]">Authy</strong> ou{' '}
+                  <strong className="text-[#F3F7F5]">Bitwarden/1Password</strong>.
+                </p>
+
+                {mfaStatus.enabled ? (
+                  <div className="space-y-3 pt-1">
+                    {!showDisableForm ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDisableForm(true);
+                          setMfaFeedback(null);
+                        }}
+                        className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#281111]/80 hover:bg-[#3B1717] border border-[#F87171]/40 text-[#F87171] text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        Desativar 2FA
+                      </button>
+                    ) : (
+                      <form
+                        onSubmit={handleDisableMfa}
+                        className="space-y-2.5 p-3 rounded-xl bg-[#281111]/40 border border-[#F87171]/30"
+                      >
+                        <label
+                          htmlFor="disable-mfa-pass"
+                          className="block text-[11px] font-semibold text-[#F87171]"
+                        >
+                          Confirme sua senha atual para remover o 2FA:
+                        </label>
+                        <input
+                          id="disable-mfa-pass"
+                          type="password"
+                          autoComplete="current-password"
+                          value={disablePassword}
+                          onChange={(e) => setDisablePassword(e.target.value)}
+                          placeholder="Digite sua senha atual"
+                          className="glass-input w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-mono-num text-[#F3F7F5] focus:outline-none focus:border-[#F87171]"
+                        />
+                        <div className="flex items-center gap-2 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowDisableForm(false);
+                              setDisablePassword('');
+                            }}
+                            className="glass-card min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold text-[#94A8A0] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={mfaLoading}
+                            className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#F87171] hover:bg-[#EF4444] text-[#1A0505] text-xs font-bold disabled:opacity-50 cursor-pointer"
+                          >
+                            {mfaLoading ? 'Removendo...' : 'Confirmar desativação'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                ) : enrollData ? (
+                  <form
+                    onSubmit={handleConfirmMfaEnroll}
+                    className="space-y-3 pt-1"
+                  >
+                    <div className="flex flex-col sm:flex-row items-center gap-4 p-3 rounded-xl glass-input">
+                      <div className="bg-white p-2 rounded-xl shrink-0">
+                        <img
+                          src={enrollData.qrCode}
+                          alt="QR Code para aplicativo autenticador 2FA"
+                          className="w-36 h-36 block"
+                        />
+                      </div>
+                      <div className="space-y-2 text-xs text-[#94A8A0] min-w-0 w-full">
+                        <p className="text-[#F3F7F5] font-semibold">
+                          1. Escaneie o QR Code no seu aplicativo autenticador
+                        </p>
+                        <p className="text-[11px]">
+                          Ou digite a chave manual:
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <code className="flex-1 min-w-0 truncate px-2.5 py-1.5 rounded-lg bg-black/30 font-mono-num text-[11px] text-[#7ec195]">
+                            {enrollData.secret}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={handleCopySecret}
+                            className="shrink-0 glass-card px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#F3F7F5] cursor-pointer"
+                          >
+                            {copiedSecret ? 'Copiado ✓' : 'Copiar'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="enroll-totp-code"
+                        className="block text-xs font-semibold text-[#E2EFE9] mb-1.5"
+                      >
+                        2. Digite o código de 6 dígitos gerado no app:
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="enroll-totp-code"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={totpCode}
+                          onChange={(e) =>
+                            setTotpCode(
+                              e.target.value.replace(/\D/g, '').slice(0, 6)
+                            )
+                          }
+                          placeholder="000000"
+                          className="glass-input flex-1 min-h-[42px] px-3 py-2 rounded-xl text-center font-mono-num text-sm tracking-[0.35em] font-bold text-[#F3F7F5] focus:outline-none focus:border-[#7ec195]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={mfaLoading || totpCode.length !== 6}
+                          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-50 text-[#06110D] text-xs font-bold cursor-pointer"
+                        >
+                          {mfaLoading ? 'Ativando...' : 'Ativar'}
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={mfaLoading}
+                    onClick={handleStartMfaEnroll}
+                    className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-55 text-[#06110D] text-xs font-bold transition-all cursor-pointer"
+                  >
+                    <AppIcon
+                      name="shield-tax"
+                      size={15}
+                      primaryColor="#06110D"
+                      accentColor="#122620"
+                    />
+                    <span>
+                      {mfaLoading
+                        ? 'Preparando QR Code...'
+                        : 'Configurar 2FA (Recomendado)'}
+                    </span>
+                  </button>
+                )}
+              </section>
+            </div>
           ) : (
             <div className="space-y-4">
               {/* Bloco 1: Competência Padrão na Busca Pública */}

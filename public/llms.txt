@@ -13,4 +13,4 @@
 - **Base legal:** Lei de Acesso à Informação (Lei nº 12.527/2011), Lei da Transparência (LC nº 131/2009), LGPD (Lei nº 13.709/2018, art. 7º, § 3º e § 4º) e tese de repercussão geral do STF (Tema 483 — ARE 652.777).
 - **Consolidação sem dupla contagem:** Registros consolidados por chave única `Matrícula + Entidade` para evitar duplicação de salários e encargos.
 - **Custo Total ao Município:** Calculado pela fórmula `Remuneração Bruta + Contribuição Patronal (RGPS) + RAT × FAT`.
-- **Canal Aberto (dicas, sugestões, críticas, denúncias e LGPD):** rodriguesalvestransparente@tutamail.com
+- **Canal Aberto (dicas, sugestões, críticas, denúncias e LGPD):** Disponível pelo botão "Canal Aberto" no rodapé de https://transparencia-rodriguesalves.vercel.app/
