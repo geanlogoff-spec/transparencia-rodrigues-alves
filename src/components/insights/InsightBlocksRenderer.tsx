@@ -111,23 +111,126 @@ export const EditorialCoverCard: React.FC<{
     | 'slug'
   >;
   compact?: boolean;
+  flush?: boolean;
+  headingLevel?: 'h1' | 'h2' | 'h3';
   onExportPdf?: () => void;
   isExportingPdf?: boolean;
-}> = ({ insight, compact = false, onExportPdf, isExportingPdf = false }) => {
+}> = ({
+  insight,
+  compact = false,
+  flush = false,
+  headingLevel,
+  onExportPdf,
+  isExportingPdf = false,
+}) => {
   const { isLight } = usePlatformTheme();
   const palette = getCoverPalette(insight.coverStyle, isLight);
   const hasImage = isSafeImageUrl(insight.coverImageUrl);
+  const HeadingTag = headingLevel || (compact ? 'h3' : 'h2');
+
+  const baseContainerStyle: React.CSSProperties = {
+    background: palette.bg,
+    color: '#F8FAFC',
+    border: flush ? 'none' : '1px solid rgba(255, 255, 255, 0.14)',
+  };
+
+  if (compact) {
+    return (
+      <div
+        className={`relative overflow-hidden ${flush ? '' : 'rounded-2xl'} p-5 flex flex-col justify-between gap-4 min-h-[228px]`}
+        style={baseContainerStyle}
+      >
+        {hasImage && insight.coverImageUrl && (
+          <>
+            <img
+              src={insight.coverImageUrl}
+              alt={insight.title}
+              loading="lazy"
+              className="absolute inset-0 w-full h-full object-cover opacity-38"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(155deg, rgba(6,12,10,0.88) 0%, rgba(6,12,10,0.72) 55%, rgba(6,12,10,0.92) 100%)',
+              }}
+            />
+          </>
+        )}
+
+        {!hasImage && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 -right-14 w-52 h-52 rounded-full blur-3xl opacity-65"
+            style={{ background: palette.glow }}
+          />
+        )}
+
+        <div className="relative z-10 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span
+              className="inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider leading-snug max-w-full"
+              style={{
+                backgroundColor: palette.accentSoft,
+                color: palette.accent,
+              }}
+            >
+              {insight.coverKicker || 'Boletim Estatístico'}
+            </span>
+            {insight.competenciaLabel && (
+              <span
+                className="font-mono-num text-[11px] px-2 py-0.5 rounded-md whitespace-nowrap shrink-0"
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.11)',
+                  color: 'rgba(248,250,252,0.92)',
+                }}
+              >
+                {insight.competenciaLabel}
+              </span>
+            )}
+          </div>
+
+          <HeadingTag
+            className="font-heading text-lg sm:text-[19px] font-extrabold leading-snug line-clamp-3"
+            style={{ color: '#FFFFFF' }}
+          >
+            {insight.title}
+          </HeadingTag>
+        </div>
+
+        {insight.coverStatValue && (
+          <div
+            className="relative z-10 w-full rounded-xl px-3.5 py-2.5 backdrop-blur-sm flex items-center justify-between gap-3"
+            style={{
+              backgroundColor: 'rgba(255,255,255,0.09)',
+              border: '1px solid rgba(255,255,255,0.16)',
+            }}
+          >
+            <p
+              className="font-mono-num text-lg sm:text-xl font-extrabold leading-none whitespace-nowrap shrink-0"
+              style={{ color: palette.accent }}
+            >
+              {insight.coverStatValue}
+            </p>
+            {insight.coverStatLabel && (
+              <p
+                className="text-[11px] leading-snug text-right line-clamp-2 min-w-0"
+                style={{ color: 'rgba(241,245,249,0.88)' }}
+              >
+                {insight.coverStatLabel}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl ${
-        compact ? 'p-4 sm:p-5' : 'p-5 sm:p-8'
-      }`}
-      style={{
-        background: palette.bg,
-        color: '#F8FAFC',
-        border: '1px solid rgba(255, 255, 255, 0.14)',
-      }}
+      className={`relative overflow-hidden ${flush ? '' : 'rounded-2xl'} p-5 sm:p-8`}
+      style={baseContainerStyle}
     >
       {hasImage && insight.coverImageUrl && (
         <>
@@ -156,11 +259,11 @@ export const EditorialCoverCard: React.FC<{
         />
       )}
 
-      <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6">
-        <div className="min-w-0 flex-1 space-y-2.5">
+      <div className="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-5 lg:gap-8">
+        <div className="min-w-0 flex-1 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider"
+              className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider leading-snug"
               style={{
                 backgroundColor: palette.accentSoft,
                 color: palette.accent,
@@ -170,10 +273,10 @@ export const EditorialCoverCard: React.FC<{
             </span>
             {insight.competenciaLabel && (
               <span
-                className="font-mono-num text-[11px] px-2 py-0.5 rounded-md"
+                className="font-mono-num text-[11px] px-2.5 py-1 rounded-md whitespace-nowrap"
                 style={{
-                  backgroundColor: 'rgba(255,255,255,0.1)',
-                  color: 'rgba(248,250,252,0.9)',
+                  backgroundColor: 'rgba(255,255,255,0.11)',
+                  color: 'rgba(248,250,252,0.92)',
                 }}
               >
                 {insight.competenciaLabel}
@@ -181,19 +284,17 @@ export const EditorialCoverCard: React.FC<{
             )}
           </div>
 
-          <h2
-            className={`font-heading font-extrabold leading-tight ${
-              compact ? 'text-lg sm:text-xl' : 'text-xl sm:text-3xl'
-            }`}
+          <HeadingTag
+            className="font-heading text-2xl sm:text-3xl font-extrabold leading-tight"
             style={{ color: '#FFFFFF' }}
           >
             {insight.title}
-          </h2>
+          </HeadingTag>
 
-          {!compact && insight.subtitle && (
+          {insight.subtitle && (
             <p
               className="text-sm sm:text-base leading-relaxed max-w-2xl"
-              style={{ color: 'rgba(241,245,249,0.86)' }}
+              style={{ color: 'rgba(241,245,249,0.88)' }}
             >
               {insight.subtitle}
             </p>
@@ -201,10 +302,10 @@ export const EditorialCoverCard: React.FC<{
         </div>
 
         {(insight.coverStatValue || onExportPdf) && (
-          <div className="flex flex-col items-stretch sm:items-end gap-2.5 shrink-0">
+          <div className="flex flex-col items-stretch lg:items-end gap-2.5 shrink-0 lg:min-w-[205px] lg:max-w-[270px]">
             {insight.coverStatValue && (
               <div
-                className="rounded-xl px-4 py-3 backdrop-blur-sm min-w-[170px]"
+                className="rounded-xl px-4 py-3.5 backdrop-blur-sm w-full"
                 style={{
                   backgroundColor: 'rgba(255,255,255,0.09)',
                   border: '1px solid rgba(255,255,255,0.18)',
@@ -219,7 +320,7 @@ export const EditorialCoverCard: React.FC<{
                 {insight.coverStatLabel && (
                   <p
                     className="text-[11px] mt-1.5 leading-snug"
-                    style={{ color: 'rgba(241,245,249,0.86)' }}
+                    style={{ color: 'rgba(241,245,249,0.88)' }}
                   >
                     {insight.coverStatLabel}
                   </p>
@@ -259,6 +360,15 @@ export const EditorialCoverCard: React.FC<{
 const KpiGridRenderer: React.FC<{ block: KpiGridBlock }> = ({ block }) => {
   if (!block.items || block.items.length === 0) return null;
 
+  const gridColsClass =
+    block.items.length === 1
+      ? 'grid-cols-1 max-w-sm'
+      : block.items.length === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : block.items.length === 3
+          ? 'grid-cols-1 sm:grid-cols-3'
+          : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+
   return (
     <section className="space-y-3">
       {block.title && (
@@ -266,7 +376,7 @@ const KpiGridRenderer: React.FC<{ block: KpiGridBlock }> = ({ block }) => {
           {block.title}
         </h3>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className={`grid ${gridColsClass} gap-3`}>
         {block.items.map((item, idx) => (
           <div
             key={`${item.label}-${idx}`}
@@ -483,8 +593,12 @@ const FlashcardsDeckRenderer: React.FC<{ block: FlashcardsBlock }> = ({
   );
 };
 
-const InsightChartRenderer: React.FC<{ block: ChartBlock }> = ({ block }) => {
+const InsightChartRenderer: React.FC<{
+  block: ChartBlock;
+  blockIndex: number;
+}> = ({ block, blockIndex }) => {
   const { isLight } = usePlatformTheme();
+  const areaGradientId = `insightAreaGrad-${blockIndex}`;
 
   const colors = useMemo(
     () =>
@@ -518,7 +632,7 @@ const InsightChartRenderer: React.FC<{ block: ChartBlock }> = ({ block }) => {
         )}
       </div>
 
-      <div className="w-full" style={{ height: chartHeight }}>
+      <div className="w-full min-w-0" style={{ height: chartHeight }}>
         <ResponsiveContainer width="100%" height="100%">
           {block.chartType === 'area' ? (
             <AreaChart
@@ -526,7 +640,7 @@ const InsightChartRenderer: React.FC<{ block: ChartBlock }> = ({ block }) => {
               margin={{ top: 10, right: 12, left: 0, bottom: 8 }}
             >
               <defs>
-                <linearGradient id="insightAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id={areaGradientId} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor={colors[0]} stopOpacity={0.38} />
                   <stop offset="95%" stopColor={colors[0]} stopOpacity={0.03} />
                 </linearGradient>
@@ -567,7 +681,7 @@ const InsightChartRenderer: React.FC<{ block: ChartBlock }> = ({ block }) => {
                 dataKey="value"
                 stroke={colors[0]}
                 strokeWidth={2.5}
-                fill="url(#insightAreaGrad)"
+                fill={`url(#${areaGradientId})`}
               />
             </AreaChart>
           ) : block.chartType === 'pie' ? (
@@ -798,7 +912,13 @@ export const InsightBlocksRenderer: React.FC<{ blocks: InsightBlock[] }> = ({
           return <FlashcardsDeckRenderer key={`fc-${index}`} block={block} />;
         }
         if (block.type === 'chart') {
-          return <InsightChartRenderer key={`ch-${index}`} block={block} />;
+          return (
+            <InsightChartRenderer
+              key={`ch-${index}`}
+              block={block}
+              blockIndex={index}
+            />
+          );
         }
         if (block.type === 'comparison_table') {
           return (

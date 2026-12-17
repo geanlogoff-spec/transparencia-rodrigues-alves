@@ -39,35 +39,61 @@
       ]
     },
     {
-      "source": "/llms.txt",
+      "source": "/insights",
       "headers": [
         {
-          "key": "Content-Type",
-          "value": "text/markdown; charset=utf-8"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=3600"
+          "key": "Vary",
+          "value": "User-Agent"
         }
       ]
     },
     {
-      "source": "/llms-full.txt",
+      "source": "/insights/:path*",
       "headers": [
         {
-          "key": "Content-Type",
-          "value": "text/markdown; charset=utf-8"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=3600"
+          "key": "Vary",
+          "value": "User-Agent"
         }
       ]
     }
   ],
   "rewrites": [
     {
-      "source": "/((?!robots\\.txt|sitemap\\.xml|llms\\.txt|llms-full\\.txt|manifest\\.webmanifest|favicon\\.svg|og-cover\\.jpg|google62552ddc836ec8ed\\.html|assets/).*)",
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/llms.txt",
+      "destination": "/api/llms?mode=short"
+    },
+    {
+      "source": "/llms-full.txt",
+      "destination": "/api/llms?mode=full"
+    },
+    {
+      "source": "/insights",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(googlebot|google-extended|googleother|bingbot|yandex|baiduspider|duckduckbot|duckassistbot|slurp|applebot|oai-searchbot|gptbot|chatgpt-user|perplexitybot|claudebot|anthropic-ai|amazonbot|meta-externalagent|bytespider|facebookexternalhit|facebot|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot|discordbot).*"
+        }
+      ],
+      "destination": "/api/insights-seo"
+    },
+    {
+      "source": "/insights/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(googlebot|google-extended|googleother|bingbot|yandex|baiduspider|duckduckbot|duckassistbot|slurp|applebot|oai-searchbot|gptbot|chatgpt-user|perplexitybot|claudebot|anthropic-ai|amazonbot|meta-externalagent|bytespider|facebookexternalhit|facebot|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot|discordbot).*"
+        }
+      ],
+      "destination": "/api/insights-seo?slug=:slug"
+    },
+    {
+      "source": "/((?!api/|robots\\.txt|sitemap\\.xml|llms\\.txt|llms-full\\.txt|manifest\\.webmanifest|favicon\\.svg|og-cover\\.jpg|google62552ddc836ec8ed\\.html|assets/).*)",
       "destination": "/index.html"
     }
   ]

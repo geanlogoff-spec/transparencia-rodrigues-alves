@@ -4,12 +4,16 @@
 
 User-agent: *
 Allow: /
+Allow: /insights
 
 # Buscadores de IA (GEO / Generative Engine Optimization)
 User-agent: OAI-SearchBot
 Allow: /
 
 User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
 Allow: /
 
 User-agent: PerplexityBot
@@ -22,6 +26,12 @@ User-agent: Google-Extended
 Allow: /
 
 User-agent: Applebot-Extended
+Allow: /
+
+User-agent: DuckAssistBot
+Allow: /
+
+User-agent: Amazonbot
 Allow: /
 
 Sitemap: https://transparencia-rodriguesalves.vercel.app/sitemap.xml

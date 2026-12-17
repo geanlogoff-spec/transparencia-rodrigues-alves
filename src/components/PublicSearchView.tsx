@@ -372,15 +372,27 @@ export const PublicSearchView: React.FC<PublicSearchViewProps> = ({
               </label>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenInsights}
+            <a
+              href="/insights"
+              onClick={(e) => {
+                if (
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.shiftKey ||
+                  e.altKey ||
+                  e.button !== 0
+                ) {
+                  return;
+                }
+                e.preventDefault();
+                onOpenInsights();
+              }}
               className="glass-card min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl border-[#7ec195]/30 hover:border-[#7ec195]/60 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
             >
               <AppIcon name="sparkles-sample" size={14} primaryColor="#7ec195" />
               <span className="sm:hidden">Insights</span>
               <span className="hidden sm:inline">Insights &amp; Boletins</span>
-            </button>
+            </a>
 
             <button
               type="button"
@@ -1171,9 +1183,31 @@ export const PublicSearchView: React.FC<PublicSearchViewProps> = ({
             </div>
 
             <nav
-              aria-label="Informações legais e LGPD"
+              aria-label="Navegação editorial e informações legais"
               className="flex flex-wrap items-center justify-center md:justify-end gap-x-2.5 gap-y-1 text-[11px]"
             >
+              <a
+                href="/insights"
+                onClick={(e) => {
+                  if (
+                    e.metaKey ||
+                    e.ctrlKey ||
+                    e.shiftKey ||
+                    e.altKey ||
+                    e.button !== 0
+                  ) {
+                    return;
+                  }
+                  e.preventDefault();
+                  onOpenInsights();
+                }}
+                className="text-[#97d1ae] hover:text-[#F3F7F5] underline-offset-4 hover:underline transition-colors cursor-pointer font-semibold"
+              >
+                Insights &amp; Boletins
+              </a>
+              <span aria-hidden="true" className="text-white/20">
+                ·
+              </span>
               <button
                 type="button"
                 onClick={() => setLegalModalTab('fonte')}

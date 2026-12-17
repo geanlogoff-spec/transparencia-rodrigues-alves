@@ -10,6 +10,10 @@ import {
   InsightCategory,
 } from '../../types/insights';
 import { exportInsightToPdf } from '../../utils/insightPdfExporter';
+import {
+  updateInsightDetailSeo,
+  updateInsightsListingSeo,
+} from '../../utils/seoManager';
 import { AppIcon } from '../AppIcon';
 import {
   EditorialCoverCard,
@@ -37,6 +41,46 @@ function formatPublishedDate(iso: string | null): string {
   }
 }
 
+function estimateReadingMinutes(insight: EditorialInsight): number {
+  const parts: string[] = [
+    insight.title,
+    insight.subtitle,
+    insight.summary,
+    ...insight.bodyParagraphs,
+  ];
+  for (const block of insight.blocks || []) {
+    if (block.type === 'callout') {
+      parts.push(block.title, block.text);
+    } else if (block.type === 'flashcards') {
+      for (const c of block.cards || []) {
+        parts.push(c.front, c.back);
+      }
+    } else if (block.type === 'comparison_table') {
+      parts.push(block.title, ...(block.columns || []));
+      for (const row of block.rows || []) {
+        parts.push(...row);
+      }
+    }
+  }
+  const words = parts
+    .join(' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  return Math.max(1, Math.round(words / 190));
+}
+
+function handleSpaLinkClick(
+  e: React.MouseEvent<HTMLAnchorElement>,
+  navigate: () => void
+): void {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+    return;
+  }
+  e.preventDefault();
+  navigate();
+}
+
 export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
   initialSlug = null,
   isAdminAuthenticated,
@@ -51,6 +95,7 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<
     'all' | InsightCategory
   >('all');
+  const [searchTerm, setSearchTerm] = useState('');
   const [activeSlug, setActiveSlug] = useState<string | null>(initialSlug);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
@@ -90,20 +135,73 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
     return insights.find((i) => i.slug === activeSlug) || null;
   }, [insights, activeSlug]);
 
+  // Atualiza SEO, Open Graph e JSON-LD dinâmico assim que os dados carregam ou o slug muda
+  useEffect(() => {
+    if (isLoading) return;
+    if (activeInsight) {
+      updateInsightDetailSeo(activeInsight);
+    } else if (!activeSlug) {
+      updateInsightsListingSeo(insights);
+    }
+  }, [isLoading, activeInsight, activeSlug, insights]);
+
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+
   const filteredInsights = useMemo(() => {
-    if (selectedCategory === 'all') return insights;
-    return insights.filter((i) => i.category === selectedCategory);
-  }, [insights, selectedCategory]);
+    return insights.filter((item) => {
+      if (selectedCategory !== 'all' && item.category !== selectedCategory) {
+        return false;
+      }
+      if (!normalizedSearch) return true;
+      const haystack = [
+        item.title,
+        item.subtitle,
+        item.summary,
+        item.competenciaLabel,
+        item.coverKicker,
+        INSIGHT_CATEGORY_META[item.category]?.label || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(normalizedSearch);
+    });
+  }, [insights, selectedCategory, normalizedSearch]);
 
-  const featuredInsight =
-    selectedCategory === 'all' && filteredInsights.length > 0
-      ? filteredInsights[0]
-      : null;
+  const showFeatured =
+    selectedCategory === 'all' &&
+    !normalizedSearch &&
+    filteredInsights.length > 0;
 
-  const gridInsights =
-    featuredInsight && selectedCategory === 'all'
-      ? filteredInsights.slice(1)
-      : filteredInsights;
+  const featuredInsight = showFeatured ? filteredInsights[0] : null;
+  const gridInsights = featuredInsight
+    ? filteredInsights.slice(1)
+    : filteredInsights;
+
+  const gridColsClass =
+    gridInsights.length === 1
+      ? 'grid-cols-1 max-w-2xl'
+      : gridInsights.length === 2
+        ? 'grid-cols-1 md:grid-cols-2'
+        : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
+
+  const relatedInsights = useMemo(() => {
+    if (!activeInsight) return [];
+    const others = insights.filter((i) => i.id !== activeInsight.id);
+    const sameCategory = others.filter(
+      (i) => i.category === activeInsight.category
+    );
+    const remaining = others.filter(
+      (i) => i.category !== activeInsight.category
+    );
+    return [...sameCategory, ...remaining].slice(0, 3);
+  }, [insights, activeInsight]);
+
+  const relatedGridColsClass =
+    relatedInsights.length === 1
+      ? 'grid-cols-1 max-w-xl'
+      : relatedInsights.length === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
 
   const openInsight = (slug: string) => {
     setActiveSlug(slug);
@@ -137,6 +235,8 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
     }
   };
 
+  const isSlugNotFound = !isLoading && !loadError && Boolean(activeSlug) && !activeInsight;
+
   return (
     <div className="relative min-h-screen bg-[#000000] text-[#F3F7F5] flex flex-col justify-between overflow-x-hidden">
       {/* Camada de fundo consistente com a página inicial */}
@@ -152,9 +252,9 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
       {/* Cabeçalho sticky mobile-first */}
       <header className="no-print glass-bar relative z-30 border-b border-white/[0.08] sticky top-0">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={onBackToSearch}
+          <a
+            href="/"
+            onClick={(e) => handleSpaLinkClick(e, onBackToSearch)}
             className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left group cursor-pointer"
           >
             <div className="shrink-0">
@@ -174,18 +274,18 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                 Insights &amp; Boletins
               </span>
             </div>
-          </button>
+          </a>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onBackToSearch}
+            <a
+              href="/"
+              onClick={(e) => handleSpaLinkClick(e, onBackToSearch)}
               className="glass-card min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
             >
               <AppIcon name="search" size={14} primaryColor="#7ec195" />
               <span>Consulta</span>
               <span className="hidden md:inline">Nominal</span>
-            </button>
+            </a>
 
             <button
               type="button"
@@ -235,44 +335,108 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
       {/* CONTEÚDO PRINCIPAL */}
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
         {isLoading ? (
-          <div className="space-y-4 py-6">
-            <div className="h-44 rounded-2xl ra-skeleton" />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="h-48 rounded-2xl ra-skeleton" />
-              <div className="h-48 rounded-2xl ra-skeleton" />
-              <div className="h-48 rounded-2xl ra-skeleton" />
+          <div className="space-y-5 py-4">
+            <div className="h-56 rounded-2xl ra-skeleton" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="h-72 rounded-2xl ra-skeleton" />
+              <div className="h-72 rounded-2xl ra-skeleton" />
             </div>
           </div>
         ) : loadError ? (
           <div className="glass-card rounded-2xl p-8 text-center space-y-3 border border-white/[0.08]">
             <p className="text-sm text-[#94A8A0]">{loadError}</p>
-            <button
-              type="button"
-              onClick={onBackToSearch}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold cursor-pointer"
+            <a
+              href="/"
+              onClick={(e) => handleSpaLinkClick(e, onBackToSearch)}
+              className="min-h-[42px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold cursor-pointer"
             >
               Voltar para Consulta Nominal
-            </button>
+            </a>
+          </div>
+        ) : isSlugNotFound ? (
+          <div className="max-w-xl mx-auto glass-card rounded-2xl p-8 sm:p-10 text-center border border-white/[0.08] space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-2xl glass-card-accent flex items-center justify-center">
+              <AppIcon
+                name="sparkles-sample"
+                size={22}
+                primaryColor="#7ec195"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <h1 className="font-heading text-xl font-bold text-[#F3F7F5]">
+                Boletim não encontrado
+              </h1>
+              <p className="text-xs sm:text-sm text-[#94A8A0] leading-relaxed">
+                O endereço solicitado pode ter sido atualizado ou despublicado.
+                Explore todos os boletins disponíveis na página de Insights.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <a
+                href="/insights"
+                onClick={(e) => handleSpaLinkClick(e, closeInsight)}
+                className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold cursor-pointer"
+              >
+                <AppIcon name="chevron-left" size={14} primaryColor="#06110D" />
+                <span>Ver todos os Boletins</span>
+              </a>
+              <a
+                href="/"
+                onClick={(e) => handleSpaLinkClick(e, onBackToSearch)}
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-[#F3F7F5] text-xs font-semibold cursor-pointer"
+              >
+                <span>Consulta Nominal</span>
+              </a>
+            </div>
           </div>
         ) : activeInsight ? (
           /* VISUALIZAÇÃO COMPLETA DE UM BOLETIM (/insights/:slug) */
           <article className="max-w-4xl mx-auto space-y-6">
+            {/* Breadcrumb semântico */}
+            <nav
+              aria-label="Navegação estrutural"
+              className="flex flex-wrap items-center gap-1.5 text-xs text-[#94A8A0]"
+            >
+              <a
+                href="/"
+                onClick={(e) => handleSpaLinkClick(e, onBackToSearch)}
+                className="hover:text-[#7ec195] transition-colors"
+              >
+                Início
+              </a>
+              <span aria-hidden="true">/</span>
+              <a
+                href="/insights"
+                onClick={(e) => handleSpaLinkClick(e, closeInsight)}
+                className="hover:text-[#7ec195] transition-colors"
+              >
+                Insights &amp; Boletins
+              </a>
+              <span aria-hidden="true">/</span>
+              <span className="text-[#F3F7F5] font-medium truncate max-w-[260px] sm:max-w-md">
+                {INSIGHT_CATEGORY_META[activeInsight.category]?.label ||
+                  'Boletim'}
+              </span>
+            </nav>
+
+            {/* Barra de ações única (sem botão PDF duplicado) */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={closeInsight}
+              <a
+                href="/insights"
+                onClick={(e) => handleSpaLinkClick(e, closeInsight)}
                 className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] self-start cursor-pointer"
               >
                 <AppIcon name="chevron-left" size={14} />
                 <span>Voltar aos Boletins</span>
-              </button>
+              </a>
 
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-[#94A8A0] mr-1">
-                  {INSIGHT_CATEGORY_META[activeInsight.category]?.label}
                   {activeInsight.publishedAt
-                    ? ` · ${formatPublishedDate(activeInsight.publishedAt)}`
-                    : ''}
+                    ? formatPublishedDate(activeInsight.publishedAt)
+                    : activeInsight.competenciaLabel}
+                  {' · '}
+                  {estimateReadingMinutes(activeInsight)} min de leitura
                 </span>
                 <button
                   type="button"
@@ -300,11 +464,18 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
               </div>
             </div>
 
-            <EditorialCoverCard
-              insight={activeInsight}
-              onExportPdf={() => void handleExportPdf()}
-              isExportingPdf={isExportingPdf}
-            />
+            <EditorialCoverCard insight={activeInsight} headingLevel="h1" />
+
+            {activeInsight.summary && (
+              <div className="glass-card-accent rounded-2xl p-4 sm:p-5">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#7ec195] mb-1">
+                  Resumo Executivo
+                </p>
+                <p className="text-sm sm:text-[15px] text-[#F3F7F5] leading-relaxed font-medium">
+                  {activeInsight.summary}
+                </p>
+              </div>
+            )}
 
             {activeInsight.bodyParagraphs.length > 0 && (
               <div className="glass-card rounded-2xl p-5 sm:p-8 border border-white/[0.08] space-y-4">
@@ -331,27 +502,132 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                 {activeInsight.sourceNote || DEFAULT_INSIGHT_SOURCE_NOTE}
               </p>
             </aside>
+
+            {/* Leia também — Navegação contínua + Internal Linking SEO */}
+            {relatedInsights.length > 0 && (
+              <section
+                aria-labelledby="related-insights-heading"
+                className="pt-4 space-y-4 border-t border-white/[0.08]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2
+                    id="related-insights-heading"
+                    className="font-heading text-lg font-bold text-[#F3F7F5]"
+                  >
+                    Leia também
+                  </h2>
+                  <a
+                    href="/insights"
+                    onClick={(e) => handleSpaLinkClick(e, closeInsight)}
+                    className="text-xs font-semibold text-[#7ec195] hover:underline"
+                  >
+                    Ver todos ({insights.length})
+                  </a>
+                </div>
+                <div className={`grid ${relatedGridColsClass} gap-4`}>
+                  {relatedInsights.map((rel) => (
+                    <a
+                      key={rel.id}
+                      href={`/insights/${rel.slug}`}
+                      onClick={(e) =>
+                        handleSpaLinkClick(e, () => openInsight(rel.slug))
+                      }
+                      className="glass-card ra-card-interactive group rounded-2xl p-4 border border-white/[0.09] hover:border-[#7ec195]/50 transition-all flex flex-col justify-between gap-3 h-full"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#94A8A0]">
+                          <span className="font-bold text-[#7ec195]">
+                            {INSIGHT_CATEGORY_META[rel.category]?.shortLabel}
+                          </span>
+                          {rel.competenciaLabel && (
+                            <>
+                              <span>·</span>
+                              <span className="font-mono-num">
+                                {rel.competenciaLabel}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <h3 className="font-heading text-sm sm:text-[15px] font-bold text-[#F3F7F5] leading-snug group-hover:text-[#7ec195] transition-colors line-clamp-2">
+                          {rel.title}
+                        </h3>
+                        {rel.summary && (
+                          <p className="text-xs text-[#94A8A0] leading-relaxed line-clamp-2">
+                            {rel.summary}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between pt-2.5 border-t border-white/[0.07] text-xs">
+                        <span className="font-mono-num font-bold text-[#7ec195]">
+                          {rel.coverStatValue ||
+                            formatPublishedDate(rel.publishedAt)}
+                        </span>
+                        <span className="font-semibold text-[#7ec195] inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                          <span>Ler</span>
+                          <AppIcon
+                            name="chevron-right"
+                            size={12}
+                            primaryColor="#7ec195"
+                          />
+                        </span>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
           </article>
         ) : (
           /* LISTAGEM EDITORIAL (/insights) */
           <div className="space-y-6 sm:space-y-8">
-            <section className="space-y-3 text-center sm:text-left">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-card-accent text-[11px] font-bold uppercase tracking-wider text-[#7ec195]">
-                <AppIcon
-                  name="sparkles-sample"
-                  size={13}
-                  primaryColor="#7ec195"
-                />
-                <span>Dados Públicos Explicados · Rodrigues Alves (AC)</span>
+            <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+              <div className="space-y-3 text-center sm:text-left">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-card-accent text-[11px] font-bold uppercase tracking-wider text-[#7ec195]">
+                  <AppIcon
+                    name="sparkles-sample"
+                    size={13}
+                    primaryColor="#7ec195"
+                  />
+                  <span>Dados Públicos Explicados · Rodrigues Alves (AC)</span>
+                </div>
+                <h1 className="font-heading text-2xl sm:text-4xl font-extrabold text-[#F3F7F5] leading-tight">
+                  Insights &amp; Boletins
+                </h1>
+                <p className="text-sm sm:text-base text-[#94A8A0] max-w-2xl">
+                  Análises educativas, flashcards interativos e gráficos sobre
+                  dados públicos agregados da folha municipal, em conformidade
+                  com a LAI nº 12.527/2011 e a LGPD.
+                </p>
               </div>
-              <h1 className="font-heading text-2xl sm:text-4xl font-extrabold text-[#F3F7F5] leading-tight">
-                Insights &amp; Boletins
-              </h1>
-              <p className="text-sm sm:text-base text-[#94A8A0] max-w-2xl">
-                Análises educativas, flashcards interativos e gráficos sobre
-                dados públicos agregados da folha municipal, em conformidade com
-                a LAI nº 12.527/2011 e a LGPD.
-              </p>
+
+              {/* Busca rápida na listagem editorial */}
+              {insights.length > 0 && (
+                <div className="w-full lg:w-80 shrink-0">
+                  <label className="relative block">
+                    <span className="sr-only">Buscar boletins e análises</span>
+                    <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
+                      <AppIcon name="search" size={15} primaryColor="#7ec195" />
+                    </span>
+                    <input
+                      type="search"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder="Buscar por tema, mês ou órgão..."
+                      className="glass-input w-full min-h-[42px] pl-10 pr-9 py-2 rounded-xl text-xs sm:text-sm text-[#F3F7F5] placeholder-[#94A8A0]"
+                    />
+                    {searchTerm && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchTerm('')}
+                        aria-label="Limpar busca"
+                        className="absolute inset-y-0 right-2.5 flex items-center text-[#94A8A0] hover:text-[#F3F7F5] cursor-pointer"
+                      >
+                        <AppIcon name="close" size={14} />
+                      </button>
+                    )}
+                  </label>
+                </div>
+              )}
             </section>
 
             {/* Filtros de categoria com rolagem horizontal suave no mobile */}
@@ -405,35 +681,71 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                 </div>
                 <div className="space-y-1.5 max-w-md mx-auto">
                   <h2 className="font-heading text-lg font-bold text-[#F3F7F5]">
-                    Novos boletins em preparação
+                    {normalizedSearch || selectedCategory !== 'all'
+                      ? 'Nenhum boletim encontrado para este filtro'
+                      : 'Novos boletins em preparação'}
                   </h2>
                   <p className="text-xs sm:text-sm text-[#94A8A0]">
-                    Ainda não há boletins publicados nesta categoria. Enquanto
-                    preparamos as próximas análises e flashcards, você pode
-                    pesquisar os dados completos por servidor na Consulta
-                    Nominal.
+                    {normalizedSearch || selectedCategory !== 'all'
+                      ? 'Tente outro termo de busca ou visualize todas as categorias publicadas.'
+                      : 'Ainda não há boletins publicados nesta categoria. Enquanto preparamos as próximas análises e flashcards, você pode pesquisar os dados completos por servidor na Consulta Nominal.'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={onBackToSearch}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold cursor-pointer"
-                >
-                  <AppIcon name="search" size={14} primaryColor="#06110D" />
-                  <span>Ir para Consulta de Servidores</span>
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  {(normalizedSearch || selectedCategory !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory('all');
+                        setSearchTerm('');
+                      }}
+                      className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold cursor-pointer"
+                    >
+                      <span>Limpar filtros</span>
+                    </button>
+                  )}
+                  <a
+                    href="/"
+                    onClick={(e) => handleSpaLinkClick(e, onBackToSearch)}
+                    className={`min-h-[42px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer ${
+                      normalizedSearch || selectedCategory !== 'all'
+                        ? 'glass-card text-[#F3F7F5] hover:border-[#7ec195]/50'
+                        : 'bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D]'
+                    }`}
+                  >
+                    <AppIcon
+                      name="search"
+                      size={14}
+                      primaryColor={
+                        normalizedSearch || selectedCategory !== 'all'
+                          ? '#7ec195'
+                          : '#06110D'
+                      }
+                    />
+                    <span>Ir para Consulta de Servidores</span>
+                  </a>
+                </div>
               </div>
             ) : (
-              <div className="space-y-6">
-                {/* Destaque Principal */}
+              <div className="space-y-6 sm:space-y-8">
+                {/* Destaque Principal Unificado */}
                 {featuredInsight && (
-                  <article
-                    onClick={() => openInsight(featuredInsight.slug)}
-                    className="group cursor-pointer space-y-3"
+                  <a
+                    href={`/insights/${featuredInsight.slug}`}
+                    onClick={(e) =>
+                      handleSpaLinkClick(e, () =>
+                        openInsight(featuredInsight.slug)
+                      )
+                    }
+                    className="glass-card ra-card-interactive group block rounded-2xl overflow-hidden border border-white/[0.1] hover:border-[#7ec195]/55 transition-all"
                   >
-                    <EditorialCoverCard insight={featuredInsight} />
-                    <div className="glass-card rounded-2xl p-4 sm:p-5 border border-white/[0.08] group-hover:border-[#7ec195]/45 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-1 min-w-0">
+                    <EditorialCoverCard
+                      insight={featuredInsight}
+                      flush
+                      headingLevel="h2"
+                    />
+                    <div className="p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-white/[0.08]">
+                      <div className="space-y-1.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#94A8A0]">
                           <span className="font-bold text-[#7ec195]">
                             {INSIGHT_FORMAT_LABELS[featuredInsight.format]}
@@ -455,6 +767,10 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                               </span>
                             </>
                           )}
+                          <span>·</span>
+                          <span>
+                            {estimateReadingMinutes(featuredInsight)} min
+                          </span>
                         </div>
                         {featuredInsight.summary && (
                           <p className="text-xs sm:text-sm text-[#E2EFE9] line-clamp-2 leading-relaxed">
@@ -471,49 +787,63 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
                         />
                       </span>
                     </div>
-                  </article>
+                  </a>
                 )}
 
-                {/* Grade Responsiva dos Demais Boletins */}
+                {/* Grade Adaptativa dos Demais Boletins (Sem Colunas Vazias nem Quebra no Desktop) */}
                 {gridInsights.length > 0 && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                  <div className={`grid ${gridColsClass} gap-5`}>
                     {gridInsights.map((item) => (
-                      <article
+                      <a
                         key={item.id}
-                        onClick={() => openInsight(item.slug)}
-                        className="glass-card ra-card-interactive group cursor-pointer rounded-2xl p-4 border border-white/[0.08] hover:border-[#7ec195]/45 transition-all flex flex-col justify-between gap-4"
+                        href={`/insights/${item.slug}`}
+                        onClick={(e) =>
+                          handleSpaLinkClick(e, () => openInsight(item.slug))
+                        }
+                        className="glass-card ra-card-interactive group rounded-2xl overflow-hidden border border-white/[0.09] hover:border-[#7ec195]/55 transition-all flex flex-col h-full"
                       >
-                        <div className="space-y-3">
-                          <EditorialCoverCard insight={item} compact />
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#94A8A0]">
-                            <span className="font-bold text-[#7ec195]">
-                              {INSIGHT_CATEGORY_META[item.category]?.shortLabel}
-                            </span>
-                            <span>·</span>
-                            <span>{INSIGHT_FORMAT_LABELS[item.format]}</span>
-                          </div>
-                          {item.summary && (
-                            <p className="text-xs sm:text-sm text-[#E2EFE9] leading-relaxed line-clamp-3">
-                              {item.summary}
-                            </p>
-                          )}
-                        </div>
+                        <EditorialCoverCard
+                          insight={item}
+                          compact
+                          flush
+                          headingLevel="h3"
+                        />
 
-                        <div className="flex items-center justify-between pt-3 border-t border-white/[0.07] text-xs">
-                          <span className="text-[#94A8A0]">
-                            {formatPublishedDate(item.publishedAt) ||
-                              item.competenciaLabel}
-                          </span>
-                          <span className="font-bold text-[#7ec195] inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                            <span>Ler agora</span>
-                            <AppIcon
-                              name="chevron-right"
-                              size={13}
-                              primaryColor="#7ec195"
-                            />
-                          </span>
+                        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4 border-t border-white/[0.08]">
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#94A8A0]">
+                              <span className="font-bold text-[#7ec195]">
+                                {
+                                  INSIGHT_CATEGORY_META[item.category]
+                                    ?.shortLabel
+                                }
+                              </span>
+                              <span>·</span>
+                              <span>{INSIGHT_FORMAT_LABELS[item.format]}</span>
+                            </div>
+                            {item.summary && (
+                              <p className="text-xs sm:text-sm text-[#E2EFE9] leading-relaxed line-clamp-3">
+                                {item.summary}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between pt-3 border-t border-white/[0.07] text-xs">
+                            <span className="text-[#94A8A0]">
+                              {formatPublishedDate(item.publishedAt) ||
+                                item.competenciaLabel}
+                            </span>
+                            <span className="font-bold text-[#7ec195] inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                              <span>Ler boletim</span>
+                              <AppIcon
+                                name="chevron-right"
+                                size={13}
+                                primaryColor="#7ec195"
+                              />
+                            </span>
+                          </div>
                         </div>
-                      </article>
+                      </a>
                     ))}
                   </div>
                 )}
@@ -529,13 +859,13 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
           <p className="text-[11px] sm:text-xs text-[#94A8A0] max-w-2xl">
             {DEFAULT_INSIGHT_SOURCE_NOTE}
           </p>
-          <button
-            type="button"
-            onClick={onBackToSearch}
+          <a
+            href="/"
+            onClick={(e) => handleSpaLinkClick(e, onBackToSearch)}
             className="text-xs font-semibold text-[#7ec195] hover:underline shrink-0 cursor-pointer"
           >
             Voltar à Consulta de Servidores
-          </button>
+          </a>
         </div>
       </footer>
     </div>
