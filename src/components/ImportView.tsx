@@ -823,7 +823,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
                         <span
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
                             isPublic
-                              ? 'bg-[#153327]/80 border-[#7ec195]/40 text-[#7ec195]'
+                              ? 'glass-card-accent text-[#7ec195]'
                               : 'bg-white/[0.04] border-white/[0.1] text-[#94A8A0]'
                           }`}
                         >
