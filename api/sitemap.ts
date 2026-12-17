@@ -3,7 +3,7 @@ import {
   fetchPublishedInsightsServer,
   SITE_URL,
   toIsoDateOnly,
-} from './_lib/supabasePublic';
+} from './_lib/supabasePublic.js';
 
 export async function GET(): Promise<Response> {
   const insights = await fetchPublishedInsightsServer(200);

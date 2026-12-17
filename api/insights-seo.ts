@@ -13,7 +13,7 @@ import {
   PublicInsightRecord,
   safeJsonLd,
   SITE_URL,
-} from './_lib/supabasePublic';
+} from './_lib/supabasePublic.js';
 
 function truncateText(text: string, maxLen = 160): string {
   const cleaned = text.replace(/\s+/g, ' ').trim();

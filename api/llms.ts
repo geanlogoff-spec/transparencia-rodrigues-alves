@@ -6,7 +6,7 @@ import {
   PublicInsightRecord,
   SITE_URL,
   toIsoDateOnly,
-} from './_lib/supabasePublic';
+} from './_lib/supabasePublic.js';
 
 function renderInsightSummaryLine(item: PublicInsightRecord): string {
   const url = `${SITE_URL}/insights/${item.slug}`;
