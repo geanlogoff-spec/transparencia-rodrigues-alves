@@ -13,6 +13,7 @@ import {
 } from '../utils/competencia';
 import { formatBRL, formatInteger } from '../utils/formatters';
 import { AppIcon } from './AppIcon';
+import { ConfirmActionRequest } from './ConfirmActionModal';
 
 export interface StandardizedUploadItem {
   file: File;
@@ -36,12 +37,16 @@ interface ImportViewProps {
   activeDatasetId: string;
   isParsing: boolean;
   onUploadStandardizedFiles: (items: StandardizedUploadItem[]) => Promise<void> | void;
-  onUpdateDatasetCompetencia: (id: string, competencia: CompetenciaInput) => void;
-  onToggleDatasetPublic: (id: string) => void;
-  onLoadSampleData: () => void;
+  onUpdateDatasetCompetencia: (
+    id: string,
+    competencia: CompetenciaInput
+  ) => Promise<void> | void;
+  onToggleDatasetPublic: (id: string) => Promise<void> | void;
+  onLoadSampleData: () => Promise<void> | void;
   onSelectDataset: (id: string) => void;
-  onRemoveDataset: (id: string) => void;
+  onRemoveDataset: (id: string) => Promise<void> | void;
   onGoToDashboard: () => void;
+  onRequestConfirm: (req: ConfirmActionRequest) => void;
 }
 
 const YEAR_OPTIONS = Array.from({ length: 10 }, (_, idx) => 2021 + idx); // 2021..2030
@@ -58,6 +63,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
   onSelectDataset,
   onRemoveDataset,
   onGoToDashboard,
+  onRequestConfirm,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredAction, setHoveredAction] = useState<string | null>(null);
@@ -148,8 +154,148 @@ export const ImportView: React.FC<ImportViewProps> = ({
       };
     });
 
-    await onUploadStandardizedFiles(payload);
-    setPendingRows([]);
+    const overwrittenLabels = payload
+      .filter((item) => Boolean(item.replaceExistingId))
+      .map((item) => buildStandardCompetenciaMeta(item.competencia).label);
+
+    const runUpload = async () => {
+      await onUploadStandardizedFiles(payload);
+      setPendingRows([]);
+    };
+
+    if (overwrittenLabels.length > 0) {
+      onRequestConfirm({
+        title: 'Substituir competência(s) já existente(s)?',
+        description:
+          'Um ou mais arquivos selecionados correspondem a meses que já estão gravados no Supabase. Os registros anteriores desses meses serão substituídos pelos novos arquivos CSV.',
+        tone: 'warning',
+        icon: 'upload',
+        confirmLabel: `Substituir e Importar (${payload.length})`,
+        busyLabel: 'Importando CSV...',
+        details: [
+          {
+            label: 'Meses substituídos',
+            value: overwrittenLabels.join(', '),
+          },
+          {
+            label: 'Total na fila',
+            value: `${payload.length} arquivo(s)`,
+          },
+        ],
+        warningNote:
+          'Os dados anteriores das competências substituídas serão sobrescritos no banco de dados.',
+        onConfirm: runUpload,
+      });
+      return;
+    }
+
+    await runUpload();
+  };
+
+  const requestClearPendingQueue = () => {
+    if (pendingRows.length <= 1) {
+      setPendingRows([]);
+      return;
+    }
+    onRequestConfirm({
+      title: 'Limpar fila de importação?',
+      description: `Todos os ${pendingRows.length} arquivos aguardando padronização serão removidos da fila atual.`,
+      tone: 'warning',
+      confirmLabel: 'Limpar Fila',
+      onConfirm: () => setPendingRows([]),
+    });
+  };
+
+  const requestReloadBase = () => {
+    if (pendingRows.length === 0) {
+      void onLoadSampleData();
+      return;
+    }
+    onRequestConfirm({
+      title: 'Recarregar bases do servidor?',
+      description:
+        'A sincronização recarregará todas as competências gravadas no Supabase. Sua fila de upload pendente permanecerá intacta.',
+      tone: 'primary',
+      icon: 'reset',
+      confirmLabel: 'Sincronizar Agora',
+      busyLabel: 'Sincronizando...',
+      onConfirm: () => onLoadSampleData(),
+    });
+  };
+
+  const requestTogglePublic = (ds: PayrollDataset) => {
+    const isCurrentlyPublic = ds.publishedInPublic !== false;
+    onRequestConfirm({
+      title: isCurrentlyPublic
+        ? `Ocultar ${ds.label} da Consulta Pública?`
+        : `Publicar ${ds.label} na Consulta Pública?`,
+      description: isCurrentlyPublic
+        ? 'Esta folha deixará de aparecer para cidadãos na página inicial e ficará acessível apenas no painel administrativo.'
+        : 'Esta folha ficará disponível para pesquisa nominal no seletor de competências da página inicial.',
+      tone: isCurrentlyPublic ? 'warning' : 'primary',
+      icon: isCurrentlyPublic ? 'alert' : 'globe',
+      confirmLabel: isCurrentlyPublic
+        ? 'Confirmar Ocultação'
+        : 'Confirmar Publicação',
+      busyLabel: isCurrentlyPublic ? 'Ocultando...' : 'Publicando...',
+      details: [
+        { label: 'Competência', value: ds.label },
+        { label: 'Arquivo', value: ds.fileName },
+      ],
+      onConfirm: () => onToggleDatasetPublic(ds.id),
+    });
+  };
+
+  const requestDeleteDataset = (
+    ds: PayrollDataset,
+    totalServidores: number,
+    totalBruto: number
+  ) => {
+    onRequestConfirm({
+      title: `Excluir competência "${ds.label}"?`,
+      description:
+        'Todos os registros consolidados de servidores desta folha mensal serão apagados permanentemente do banco de dados.',
+      tone: 'danger',
+      icon: 'trash',
+      confirmLabel: 'Excluir Competência',
+      busyLabel: 'Excluindo...',
+      details: [
+        { label: 'Competência', value: ds.label },
+        { label: 'Arquivo', value: ds.fileName },
+        {
+          label: 'Servidores',
+          value: `${formatInteger(totalServidores)} registros`,
+        },
+        { label: 'Folha Bruta', value: formatBRL(totalBruto) },
+      ],
+      warningNote:
+        'Esta ação é permanente no Supabase e não pode ser desfeita (será necessário reimportar o CSV caso queira restaurar).',
+      onConfirm: () => onRemoveDataset(ds.id),
+    });
+  };
+
+  const requestSaveStandardization = (ds: PayrollDataset) => {
+    const nextMeta = buildStandardCompetenciaMeta(editForm);
+    onRequestConfirm({
+      title: 'Confirmar atualização da competência?',
+      description:
+        'O rótulo e o nome padronizado desta folha serão atualizados no banco de dados e na Consulta Pública.',
+      tone: 'primary',
+      icon: 'check',
+      confirmLabel: 'Salvar Padronização',
+      busyLabel: 'Atualizando...',
+      details: [
+        { label: 'Padrão atual', value: `${ds.label} (${ds.fileName})` },
+        {
+          label: 'Novo padrão',
+          value: `${nextMeta.label} (${nextMeta.standardFileName})`,
+        },
+      ],
+      onConfirm: async () => {
+        await onUpdateDatasetCompetencia(ds.id, editForm);
+        setEditingDatasetId(null);
+      },
+    });
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -223,8 +369,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
               type="button"
               onMouseEnter={() => setHoveredAction('sample')}
               onMouseLeave={() => setHoveredAction(null)}
-              onClick={onLoadSampleData}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2.5 px-5 py-2.5 text-xs font-semibold text-[#06110D] bg-[#7ec195] hover:bg-[#97d1ae] rounded-xl transition-all active:scale-[0.98] whitespace-nowrap"
+              onClick={requestReloadBase}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2.5 px-5 py-2.5 text-xs font-semibold text-[#06110D] bg-[#7ec195] hover:bg-[#97d1ae] rounded-xl transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
             >
               <AppIcon
                 name="sparkles-sample"
@@ -343,8 +489,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setPendingRows([])}
-                className="text-xs font-semibold text-[#94A8A0] hover:text-[#F87171] self-start sm:self-auto"
+                onClick={requestClearPendingQueue}
+                className="text-xs font-semibold text-[#94A8A0] hover:text-[#F87171] self-start sm:self-auto cursor-pointer"
               >
                 Limpar fila
               </button>
@@ -548,8 +694,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
             <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setPendingRows([])}
-                className="min-h-[42px] px-4 py-2 rounded-xl glass-card text-xs font-semibold text-[#94A8A0] hover:text-[#F3F7F5]"
+                onClick={requestClearPendingQueue}
+                className="min-h-[42px] px-4 py-2 rounded-xl glass-card text-xs font-semibold text-[#94A8A0] hover:text-[#F3F7F5] cursor-pointer"
               >
                 Cancelar
               </button>
@@ -724,13 +870,13 @@ export const ImportView: React.FC<ImportViewProps> = ({
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => onToggleDatasetPublic(ds.id)}
+                        onClick={() => requestTogglePublic(ds)}
                         title={
                           isPublic
                             ? 'Ocultar este mês da Consulta Pública'
                             : 'Publicar este mês no seletor da Consulta Pública'
                         }
-                        className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all active:scale-[0.98] ${
+                        className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all active:scale-[0.98] cursor-pointer ${
                           isPublic
                             ? 'glass-card-accent text-[#7ec195]'
                             : 'glass-card text-[#94A8A0] hover:text-[#F3F7F5]'
@@ -768,11 +914,14 @@ export const ImportView: React.FC<ImportViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => onRemoveDataset(ds.id)}
+                        onClick={() =>
+                          requestDeleteDataset(ds, totalServidores, totalBruto)
+                        }
                         aria-label={`Remover arquivo ${ds.label}`}
-                        className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 text-[#94A8A0] hover:text-[#F87171] glass-card rounded-xl transition-colors"
+                        title={`Excluir competência ${ds.label}`}
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-[#F87171] rounded-xl transition-colors cursor-pointer"
                       >
-                        <AppIcon name="trash" size={16} />
+                        <AppIcon name="trash" size={16} primaryColor="#F87171" />
                       </button>
                     </div>
                   </div>
@@ -875,11 +1024,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
                         </span>
                         <button
                           type="button"
-                          onClick={() => {
-                            onUpdateDatasetCompetencia(ds.id, editForm);
-                            setEditingDatasetId(null);
-                          }}
-                          className="min-h-[36px] px-4 py-1.5 rounded-lg bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold transition-all active:scale-95"
+                          onClick={() => requestSaveStandardization(ds)}
+                          className="min-h-[36px] px-4 py-1.5 rounded-lg bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold transition-all active:scale-95 cursor-pointer"
                         >
                           Salvar padrão
                         </button>

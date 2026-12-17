@@ -15,12 +15,21 @@ import React, {
 } from 'react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { AppIcon, MinimalisticIconName } from './components/AppIcon';
+import {
+  ConfirmActionModal,
+  ConfirmActionRequest,
+} from './components/ConfirmActionModal';
 import { GlobalFilterBar } from './components/GlobalFilterBar';
 import type { StandardizedUploadItem } from './components/ImportView';
 import { KpiCardsGrid } from './components/KpiCardsGrid';
 import { ModuleSkeleton } from './components/ModuleSkeleton';
 import { preloadPortalStage, PublicSearchView } from './components/PublicSearchView';
 import { ServerDrawer } from './components/ServerDrawer';
+import {
+  ToastItem,
+  ToastNotificationStack,
+  ToastVariant,
+} from './components/ToastNotificationStack';
 import { usePlatformTheme } from './context/ThemeContext';
 
 const AdminAccessModal = lazy(() =>
@@ -227,8 +236,41 @@ export default function App() {
   const [selectedServidor, setSelectedServidor] =
     useState<ServidorConsolidado | null>(null);
   const [isParsing, setIsParsing] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [confirmRequest, setConfirmRequest] =
+    useState<ConfirmActionRequest | null>(null);
   const contentScrollRef = useRef<HTMLDivElement>(null);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const showNotification = useCallback(
+    (message: string, variant?: ToastVariant, title?: string) => {
+      const resolvedVariant: ToastVariant =
+        variant ||
+        (/^(erro|falha|não foi possível)/i.test(message.trim())
+          ? 'error'
+          : 'success');
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [
+        ...prev.slice(-2),
+        { id, message, variant: resolvedVariant, title },
+      ]);
+      const durationMs =
+        resolvedVariant === 'error' || resolvedVariant === 'warning'
+          ? 6500
+          : 4500;
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, durationMs);
+    },
+    []
+  );
+
+  const requestConfirm = useCallback((req: ConfirmActionRequest) => {
+    setConfirmRequest(req);
+  }, []);
 
   const goToPublicView = useCallback(() => {
     setMobileDrawerOpen(false);
@@ -314,9 +356,12 @@ export default function App() {
         )
       );
     } catch {
-      setToastMessage('Não foi possível carregar os registros desta competência.');
+      showNotification(
+        'Não foi possível carregar os registros desta competência.',
+        'error'
+      );
     }
-  }, []);
+  }, [showNotification]);
 
   const syncDatasetsFromSupabase = useCallback(
     async (opts?: { forceRefreshCache?: boolean; includeAdminFields?: boolean }) => {
@@ -462,7 +507,10 @@ export default function App() {
         }
       } catch {
         if (!cancelled) {
-          setToastMessage('Não foi possível carregar os dados no momento. Tente novamente em instantes.');
+          showNotification(
+            'Não foi possível carregar os dados no momento. Tente novamente em instantes.',
+            'error'
+          );
         }
       } finally {
         if (!cancelled) {
@@ -476,7 +524,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [syncDatasetsFromSupabase]);
+  }, [syncDatasetsFromSupabase, showNotification]);
 
   // Ao autenticar no painel /gestor, recarrega lista com campos administrativos e folhas ocultas
   useEffect(() => {
@@ -506,7 +554,11 @@ export default function App() {
         setSecurityModalOpen(false);
         setQuickCommandOpen(false);
         setPortalMode('login');
-        setToastMessage('Sessão encerrada automaticamente por inatividade (30 min).');
+        showNotification(
+          'Sessão encerrada automaticamente por inatividade (30 min).',
+          'warning',
+          'Sessão expirada'
+        );
       }, IDLE_TIMEOUT_MS);
     };
 
@@ -558,13 +610,6 @@ export default function App() {
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [portalMode, isAdminAuthenticated]);
-
-  const showNotification = useCallback((message: string) => {
-    setToastMessage(message);
-    window.setTimeout(() => {
-      setToastMessage((curr) => (curr === message ? null : curr));
-    }, 4500);
-  }, []);
 
   const activeDataset = useMemo(() => {
     return (
@@ -687,12 +732,31 @@ export default function App() {
     }
     setPendingMfaFactorId(null);
     setIsAdminAuthenticated(false);
+    setSecurityModalOpen(false);
     goToPublicView();
     if (isSupabaseConfigured) {
       void syncDatasetsFromSupabase({ includeAdminFields: false }).catch(() => {
         // ignore
       });
     }
+  };
+
+  const requestLogoutConfirmation = () => {
+    requestConfirm({
+      title: 'Sair do Painel Gestor?',
+      description:
+        'Sua sessão administrativa neste navegador será encerrada e você voltará para a Consulta Pública.',
+      tone: 'warning',
+      icon: 'logout',
+      confirmLabel: 'Sair da Conta',
+      busyLabel: 'Encerrando sessão...',
+      details: adminEmail
+        ? [{ label: 'Conta ativa', value: adminEmail }]
+        : undefined,
+      warningNote:
+        'Certifique-se de ter salvo rascunhos em edição na aba Insights IA antes de sair.',
+      onConfirm: handleLogout,
+    });
   };
 
   const handleUploadStandardizedFiles = async (
@@ -791,14 +855,16 @@ export default function App() {
         )
       );
       showNotification(
-        `Competência padronizada para ${stdMeta.label} (${stdMeta.standardFileName}).`
+        `Competência padronizada para ${stdMeta.label} (${stdMeta.standardFileName}).`,
+        'success',
+        'Competência atualizada'
       );
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
           : 'Falha ao atualizar competência.';
-      showNotification(`Erro ao padronizar: ${msg}`);
+      showNotification(`Erro ao padronizar: ${msg}`, 'error', 'Falha ao atualizar');
     }
   };
 
@@ -830,12 +896,14 @@ export default function App() {
       showNotification(
         nextPublished
           ? `${target.label} agora está visível na Consulta Pública.`
-          : `${target.label} foi ocultada da Consulta Pública (somente painel).`
+          : `${target.label} foi ocultada da Consulta Pública (somente painel).`,
+        nextPublished ? 'success' : 'warning',
+        nextPublished ? 'Competência publicada' : 'Competência ocultada'
       );
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Falha ao alterar visibilidade.';
-      showNotification(`Erro: ${msg}`);
+      showNotification(`Erro: ${msg}`, 'error', 'Falha ao alterar visibilidade');
     }
   };
 
@@ -853,14 +921,16 @@ export default function App() {
         }))
       );
       showNotification(
-        'Competência padrão da Página de Consulta Pública atualizada.'
+        'Competência padrão da Página de Consulta Pública atualizada.',
+        'success',
+        'Padrão público atualizado'
       );
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
           : 'Falha ao definir folha padrão.';
-      showNotification(`Erro: ${msg}`);
+      showNotification(`Erro: ${msg}`, 'error', 'Falha ao atualizar padrão');
     }
   };
 
@@ -906,13 +976,15 @@ export default function App() {
       });
       showNotification(
         isSupabaseConfigured
-          ? 'Competência removida do Supabase.'
-          : 'Arquivo CSV removido.'
+          ? 'Competência removida permanentemente do Supabase.'
+          : 'Arquivo CSV removido.',
+        'success',
+        'Competência excluída'
       );
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Falha ao remover competência.';
-      showNotification(`Erro ao remover: ${msg}`);
+      showNotification(`Erro ao remover: ${msg}`, 'error', 'Falha na exclusão');
     }
   };
 
@@ -1606,9 +1678,9 @@ export default function App() {
 
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={requestLogoutConfirmation}
               title="Sair"
-              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center p-2 text-xs font-semibold text-[#F87171] bg-[#281111]/75 hover:bg-[#3B1717] border border-[#F87171]/30 rounded-xl transition-colors shrink-0"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center p-2 text-xs font-semibold text-[#F87171] bg-[#281111]/75 hover:bg-[#3B1717] border border-[#F87171]/30 rounded-xl transition-colors shrink-0 cursor-pointer"
               aria-label="Sair do Painel Privado"
             >
               <AppIcon
@@ -1626,32 +1698,6 @@ export default function App() {
           ref={contentScrollRef}
           className="print-flow-reset flex-1 md:overflow-y-auto overflow-x-hidden flex flex-col"
         >
-          {/* Notificação Toast em Vidro Fosco */}
-          {toastMessage && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="no-print glass-card-accent ra-reveal mx-3.5 sm:mx-6 mt-3 sm:mt-4 px-4 py-3 rounded-xl text-[#F3F7F5] text-xs flex items-center justify-between gap-4 shrink-0"
-            >
-              <div className="flex items-center gap-2.5">
-                <AppIcon
-                  name="check"
-                  size={17}
-                  primaryColor="#7ec195"
-                  accentColor="#7ec195"
-                />
-                <span>{toastMessage}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setToastMessage(null)}
-                className="text-[#7ec195] hover:text-white font-semibold"
-              >
-                Fechar
-              </button>
-            </div>
-          )}
-
           {/* Viewport Principal */}
           <main id="conteudo-painel" className="flex-1 p-3.5 sm:p-6 max-w-[1440px] w-full mx-auto">
           {showGlobalFilters && activeDataset && (
@@ -1687,6 +1733,7 @@ export default function App() {
                   activeDataset={activeDataset}
                   datasets={datasets}
                   onNotify={showNotification}
+                  onRequestConfirm={requestConfirm}
                   onOpenPublicInsights={(slug) => goToInsightsView(slug)}
                 />
               ) : activeTab === 'import' || !activeDataset ? (
@@ -1701,6 +1748,7 @@ export default function App() {
                   onSelectDataset={(id) => setActiveDatasetId(id)}
                   onRemoveDataset={handleRemoveDataset}
                   onGoToDashboard={() => handleNavigate('overview')}
+                  onRequestConfirm={requestConfirm}
                 />
               ) : activeTab === 'overview' ? (
                 <OverviewDashboard
@@ -1869,13 +1917,11 @@ export default function App() {
             onUpdateSupabasePassword={handleUpdateSupabasePassword}
             datasets={publishedDatasets.length > 0 ? publishedDatasets : datasets}
             publicDatasetId={publicDataset?.id || ''}
-            onSelectPublicDatasetId={(id) => {
-              void handleSetDefaultPublicDataset(id);
-            }}
+            onSelectPublicDatasetId={handleSetDefaultPublicDataset}
             onOpenPublicView={goToPublicView}
-            onLogout={() => {
-              void handleLogout();
-            }}
+            onLogout={requestLogoutConfirmation}
+            onRequestConfirm={requestConfirm}
+            onNotify={showNotification}
           />
         </Suspense>
       )}
@@ -1913,6 +1959,15 @@ export default function App() {
         servidor={selectedServidor}
         onClose={() => setSelectedServidor(null)}
       />
+
+      {/* Modal Global de Confirmação de Ações Críticas */}
+      <ConfirmActionModal
+        request={confirmRequest}
+        onClose={() => setConfirmRequest(null)}
+      />
+
+      {/* Pilha Global de Notificações Flutuantes (Sempre Visível) */}
+      <ToastNotificationStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

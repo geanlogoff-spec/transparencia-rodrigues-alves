@@ -28,6 +28,8 @@ import {
 } from '../../utils/insightAggregator';
 import { exportInsightToPdf } from '../../utils/insightPdfExporter';
 import { AppIcon } from '../AppIcon';
+import { ConfirmActionRequest } from '../ConfirmActionModal';
+import { ToastVariant } from '../ToastNotificationStack';
 import {
   EditorialCoverCard,
   InsightBlocksRenderer,
@@ -36,7 +38,8 @@ import {
 interface AdminInsightsStudioViewProps {
   activeDataset: PayrollDataset | null;
   datasets: PayrollDataset[];
-  onNotify: (message: string) => void;
+  onNotify: (message: string, variant?: ToastVariant, title?: string) => void;
+  onRequestConfirm: (req: ConfirmActionRequest) => void;
   onOpenPublicInsights: (slug?: string) => void;
 }
 
@@ -131,7 +134,13 @@ function insightToDraftInput(item: EditorialInsight): EditorialInsightDraftInput
 
 export const AdminInsightsStudioView: React.FC<
   AdminInsightsStudioViewProps
-> = ({ activeDataset, datasets, onNotify, onOpenPublicInsights }) => {
+> = ({
+  activeDataset,
+  datasets,
+  onNotify,
+  onRequestConfirm,
+  onOpenPublicInsights,
+}) => {
   const { theme } = usePlatformTheme();
   const [subTab, setSubTab] = useState<StudioSubTab>('editor');
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all');
@@ -144,16 +153,61 @@ export const AdminInsightsStudioView: React.FC<
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const [draft, setDraft] = useState<EditorialInsightDraftInput>(() =>
-    createEmptyDraft(activeDataset?.label || '')
+  const initialEmptyDraft = useMemo(
+    () => createEmptyDraft(activeDataset?.label || ''),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const [draft, setDraft] = useState<EditorialInsightDraftInput>(initialEmptyDraft);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() =>
+    JSON.stringify(initialEmptyDraft)
   );
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
   const coverFileRef = useRef<HTMLInputElement>(null);
+
+  const hasUnsavedChanges = useMemo(() => {
+    const currentStr = JSON.stringify(draft);
+    if (currentStr === savedSnapshot) return false;
+    const hasMeaningfulContent =
+      draft.title.trim().length > 0 ||
+      draft.subtitle.trim().length > 0 ||
+      draft.summary.trim().length > 0 ||
+      draft.bodyParagraphs.some((p) => p.trim().length > 0) ||
+      draft.blocks.length > 0 ||
+      Boolean(draft.coverImageUrl);
+    return hasMeaningfulContent || Boolean(draft.id);
+  }, [draft, savedSnapshot]);
+
+  const applyDraftAsClean = useCallback((next: EditorialInsightDraftInput) => {
+    setDraft(next);
+    setSavedSnapshot(JSON.stringify(next));
+  }, []);
+
+  const guardUnsavedChanges = useCallback(
+    (confirmLabel: string, actionDescription: string, proceed: () => void) => {
+      if (!hasUnsavedChanges) {
+        proceed();
+        return;
+      }
+      onRequestConfirm({
+        title: 'Descartar alterações não salvas?',
+        description: actionDescription,
+        tone: 'warning',
+        confirmLabel,
+        details: draft.title.trim()
+          ? [{ label: 'Rascunho atual', value: draft.title.trim() }]
+          : undefined,
+        warningNote:
+          'As edições feitas no editor atual ainda não foram salvas e serão substituídas.',
+        onConfirm: proceed,
+      });
+    },
+    [hasUnsavedChanges, onRequestConfirm, draft.title]
+  );
 
   const aggregatedBrief = useMemo(() => {
     if (!activeDataset) return null;
@@ -196,9 +250,13 @@ export const AdminInsightsStudioView: React.FC<
     return insights;
   }, [insights, libraryFilter]);
 
-  const handleGenerateWithAI = async () => {
+  const executeGenerateWithAI = async () => {
     if (!aggregatedBrief) {
-      onNotify('Carregue uma competência primeiro para gerar análises.');
+      onNotify(
+        'Carregue uma competência primeiro para gerar análises.',
+        'warning',
+        'Sem competência ativa'
+      );
       return;
     }
     setIsGeneratingAI(true);
@@ -211,33 +269,69 @@ export const AdminInsightsStudioView: React.FC<
       });
       setDraft(generated);
       onNotify(
-        'Rascunho gerado pela IA com dados agregados! Revise antes de publicar.'
+        'Rascunho gerado pela IA com dados agregados! Revise antes de publicar.',
+        'success',
+        'Rascunho gerado com IA'
       );
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Erro ao gerar insight com IA.';
       setAiError(msg);
+      onNotify(msg, 'error', 'Falha na geração com IA');
     } finally {
       setIsGeneratingAI(false);
     }
   };
 
-  const handleGenerateInstantLocal = () => {
+  const handleGenerateWithAI = () => {
     if (!aggregatedBrief) {
-      onNotify('Carregue uma competência primeiro.');
+      onNotify(
+        'Carregue uma competência primeiro para gerar análises.',
+        'warning',
+        'Sem competência ativa'
+      );
       return;
     }
-    setAiError(null);
-    const localDraft = buildInstantLocalDraft(preset, aggregatedBrief);
-    setDraft(localDraft);
-    onNotify('Modelo instantâneo montado com dados reais agregados!');
+    guardUnsavedChanges(
+      'Gerar Novo Rascunho',
+      'Um novo rascunho será gerado pela IA e substituirá o conteúdo atualmente aberto no editor.',
+      () => {
+        void executeGenerateWithAI();
+      }
+    );
+  };
+
+  const handleGenerateInstantLocal = () => {
+    if (!aggregatedBrief) {
+      onNotify('Carregue uma competência primeiro.', 'warning');
+      return;
+    }
+    guardUnsavedChanges(
+      'Substituir pelo Modelo',
+      'O modelo instantâneo substituirá o conteúdo atualmente aberto no editor.',
+      () => {
+        setAiError(null);
+        const localDraft = buildInstantLocalDraft(preset, aggregatedBrief);
+        setDraft(localDraft);
+        onNotify(
+          'Modelo instantâneo montado com dados reais agregados!',
+          'success',
+          'Modelo carregado'
+        );
+      }
+    );
   };
 
   const handleSave = async (targetStatus: 'draft' | 'published') => {
     if (!draft.title.trim()) {
-      onNotify('Informe um título antes de salvar.');
+      onNotify(
+        'Informe um título antes de salvar.',
+        'warning',
+        'Título obrigatório'
+      );
       return;
     }
+    const wasPublished = draft.status === 'published';
     setIsSaving(true);
     try {
       const saved = await saveEditorialInsight({
@@ -245,20 +339,96 @@ export const AdminInsightsStudioView: React.FC<
         slug: draft.slug.trim() || buildInsightSlug(draft.title),
         status: targetStatus,
       });
-      setDraft(insightToDraftInput(saved));
+      applyDraftAsClean(insightToDraftInput(saved));
       await loadInsights();
-      onNotify(
-        targetStatus === 'published'
-          ? 'Boletim publicado em /insights com sucesso!'
-          : 'Rascunho salvo no painel administrativo.'
-      );
+      if (targetStatus === 'published') {
+        onNotify(
+          wasPublished
+            ? `"${saved.title}" foi atualizado em /insights com sucesso!`
+            : `"${saved.title}" agora está publicado e visível em /insights!`,
+          'success',
+          wasPublished ? 'Publicação atualizada' : 'Boletim publicado'
+        );
+      } else {
+        onNotify(
+          wasPublished
+            ? `"${saved.title}" foi revertido para rascunho e ocultado de /insights.`
+            : `Rascunho "${saved.title}" salvo no painel administrativo.`,
+          wasPublished ? 'warning' : 'success',
+          wasPublished ? 'Publicação ocultada' : 'Rascunho salvo'
+        );
+      }
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : 'Falha ao salvar publicação.'
+        err instanceof Error ? err.message : 'Falha ao salvar publicação.',
+        'error',
+        'Erro ao salvar'
       );
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const requestSaveWithConfirmation = (targetStatus: 'draft' | 'published') => {
+    if (!draft.title.trim()) {
+      onNotify(
+        'Informe um título antes de salvar.',
+        'warning',
+        'Título obrigatório'
+      );
+      return;
+    }
+
+    const finalSlug = draft.slug.trim() || buildInsightSlug(draft.title);
+    const catLabel = INSIGHT_CATEGORY_META[draft.category]?.label || draft.category;
+
+    if (targetStatus === 'published') {
+      const isUpdatingLive = Boolean(draft.id && draft.status === 'published');
+      onRequestConfirm({
+        title: isUpdatingLive
+          ? 'Atualizar publicação ao vivo?'
+          : 'Publicar boletim em /insights?',
+        description: isUpdatingLive
+          ? 'As alterações serão gravadas imediatamente na página pública /insights e atualizadas para buscadores e IAs.'
+          : 'Este boletim ficará visível ao público em /insights e será incluído automaticamente no sitemap e nas buscas de IA.',
+        tone: 'primary',
+        icon: 'globe',
+        confirmLabel: isUpdatingLive
+          ? 'Confirmar Atualização'
+          : 'Confirmar Publicação',
+        busyLabel: isUpdatingLive ? 'Atualizando...' : 'Publicando...',
+        details: [
+          { label: 'Título', value: draft.title.trim() },
+          { label: 'Categoria', value: catLabel },
+          { label: 'URL pública', value: `/insights/${finalSlug}` },
+          {
+            label: 'Destaque na capa',
+            value: draft.featured ? 'Sim (Principal)' : 'Não',
+          },
+        ],
+        onConfirm: () => handleSave('published'),
+      });
+      return;
+    }
+
+    if (draft.id && draft.status === 'published') {
+      onRequestConfirm({
+        title: 'Reverter publicação para rascunho?',
+        description:
+          'Este boletim está atualmente público. Ao salvar como rascunho, ele será retirado da página /insights até que você publique novamente.',
+        tone: 'warning',
+        confirmLabel: 'Salvar como Rascunho',
+        busyLabel: 'Salvando...',
+        details: [
+          { label: 'Título', value: draft.title.trim() },
+          { label: 'URL afetada', value: `/insights/${finalSlug}` },
+        ],
+        onConfirm: () => handleSave('draft'),
+      });
+      return;
+    }
+
+    void handleSave('draft');
   };
 
   const handleUploadCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -325,37 +495,110 @@ export const AdminInsightsStudioView: React.FC<
         prev.map((p) => (p.id === updated.id ? updated : p))
       );
       if (draft.id === updated.id) {
-        setDraft(insightToDraftInput(updated));
+        applyDraftAsClean(insightToDraftInput(updated));
       }
       onNotify(
         nextPublish
           ? `"${updated.title}" agora está visível em /insights.`
-          : `"${updated.title}" voltou para rascunho privado.`
+          : `"${updated.title}" voltou para rascunho privado.`,
+        nextPublish ? 'success' : 'warning',
+        nextPublish ? 'Publicação ativada' : 'Publicação ocultada'
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar status.');
+      onNotify(
+        err instanceof Error ? err.message : 'Erro ao atualizar status.',
+        'error',
+        'Erro ao atualizar status'
+      );
     } finally {
       setBusyItemId(null);
     }
   };
 
-  const handleDeleteItem = async (id: string) => {
+  const requestTogglePublishItem = (item: EditorialInsight) => {
+    const isCurrentlyPublished = item.status === 'published';
+    onRequestConfirm({
+      title: isCurrentlyPublished
+        ? 'Ocultar boletim de /insights?'
+        : 'Publicar boletim em /insights?',
+      description: isCurrentlyPublished
+        ? 'O boletim será movido para rascunho privado e deixará de aparecer na página pública e nos buscadores.'
+        : 'O boletim ficará imediatamente visível para cidadãos em /insights e disponível para indexação.',
+      tone: isCurrentlyPublished ? 'warning' : 'primary',
+      icon: isCurrentlyPublished ? 'alert' : 'globe',
+      confirmLabel: isCurrentlyPublished
+        ? 'Confirmar Ocultação'
+        : 'Confirmar Publicação',
+      busyLabel: isCurrentlyPublished ? 'Ocultando...' : 'Publicando...',
+      details: [
+        { label: 'Boletim', value: item.title },
+        {
+          label: 'Competência',
+          value: item.competenciaLabel || 'Geral',
+        },
+        { label: 'URL', value: `/insights/${item.slug}` },
+      ],
+      onConfirm: () => handleTogglePublishItem(item),
+    });
+  };
+
+  const handleDeleteItem = async (id: string, titleLabel?: string) => {
     setBusyItemId(id);
     try {
       await deleteEditorialInsight(id);
       setInsights((prev) => prev.filter((p) => p.id !== id));
       if (draft.id === id) {
-        setDraft(createEmptyDraft(activeDataset?.label || ''));
+        applyDraftAsClean(createEmptyDraft(activeDataset?.label || ''));
       }
-      setConfirmDeleteId(null);
-      onNotify('Publicação excluída permanentemente.');
+      onNotify(
+        titleLabel
+          ? `"${titleLabel}" foi excluído permanentemente.`
+          : 'Publicação excluída permanentemente.',
+        'success',
+        'Publicação excluída'
+      );
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : 'Erro ao excluir publicação.'
+        err instanceof Error ? err.message : 'Erro ao excluir publicação.',
+        'error',
+        'Falha na exclusão'
       );
     } finally {
       setBusyItemId(null);
     }
+  };
+
+  const requestDeleteItem = (target: {
+    id: string;
+    title: string;
+    status: 'draft' | 'published';
+    slug?: string;
+  }) => {
+    onRequestConfirm({
+      title: 'Excluir publicação permanentemente?',
+      description:
+        'Esta publicação será removida do painel administrativo e, se estiver pública, deixará de existir em /insights.',
+      tone: 'danger',
+      icon: 'trash',
+      confirmLabel: 'Excluir Permanentemente',
+      busyLabel: 'Excluindo...',
+      details: [
+        { label: 'Título', value: target.title || 'Sem título' },
+        {
+          label: 'Status atual',
+          value:
+            target.status === 'published'
+              ? 'Publicado em /insights'
+              : 'Rascunho privado',
+        },
+        ...(target.slug
+          ? [{ label: 'URL', value: `/insights/${target.slug}` }]
+          : []),
+      ],
+      warningNote:
+        'Esta ação é permanente no banco de dados e não pode ser desfeita.',
+      onConfirm: () => handleDeleteItem(target.id, target.title),
+    });
   };
 
   const addBlock = (type: InsightBlock['type']) => {
@@ -417,10 +660,42 @@ export const AdminInsightsStudioView: React.FC<
   };
 
   const removeBlock = (index: number) => {
-    setDraft((prev) => ({
-      ...prev,
-      blocks: prev.blocks.filter((_, i) => i !== index),
-    }));
+    const targetBlock = draft.blocks[index];
+    const blockLabel =
+      targetBlock?.type === 'flashcards'
+        ? 'Flashcards Interativos'
+        : targetBlock?.type === 'chart'
+          ? 'Gráfico'
+          : targetBlock?.type === 'kpi_grid'
+            ? 'Grade de KPIs'
+            : targetBlock?.type === 'comparison_table'
+              ? 'Tabela Comparativa'
+              : 'Nota Legal';
+    onRequestConfirm({
+      title: `Remover bloco "${blockLabel}"?`,
+      description:
+        'O bloco será removido do rascunho em edição. Você poderá salvar ou cancelar antes de publicar.',
+      tone: 'danger',
+      icon: 'trash',
+      confirmLabel: 'Remover Bloco',
+      details: [
+        { label: 'Bloco', value: `#${index + 1} · ${blockLabel}` },
+        ...(targetBlock && 'title' in targetBlock && targetBlock.title
+          ? [{ label: 'Título', value: targetBlock.title }]
+          : []),
+      ],
+      onConfirm: () => {
+        setDraft((prev) => ({
+          ...prev,
+          blocks: prev.blocks.filter((_, i) => i !== index),
+        }));
+        onNotify(
+          `Bloco "${blockLabel}" removido do rascunho.`,
+          'info',
+          'Bloco removido'
+        );
+      },
+    });
   };
 
   return (
@@ -437,9 +712,17 @@ export const AdminInsightsStudioView: React.FC<
               />
               <span>Estúdio Editorial com IA · Curadoria Humana</span>
             </div>
-            <h2 className="font-heading text-xl sm:text-2xl font-extrabold text-[#F3F7F5] mt-1">
-              Insights IA &amp; Publicações
-            </h2>
+            <div className="flex flex-wrap items-center gap-2 mt-1">
+              <h2 className="font-heading text-xl sm:text-2xl font-extrabold text-[#F3F7F5]">
+                Insights IA &amp; Publicações
+              </h2>
+              {hasUnsavedChanges && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FBBF24]/15 border border-[#FBBF24]/45 text-[#FBBF24]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FBBF24]" />
+                  <span>Alterações não salvas</span>
+                </span>
+              )}
+            </div>
             <p className="text-xs sm:text-sm text-[#94A8A0] mt-1">
               Gere boletins, flashcards interativos e gráficos com dados 100%
               agregados, edite livremente e escolha o que publicar em{' '}
@@ -580,7 +863,7 @@ export const AdminInsightsStudioView: React.FC<
               <button
                 type="button"
                 disabled={isGeneratingAI || !aggregatedBrief}
-                onClick={() => void handleGenerateWithAI()}
+                onClick={handleGenerateWithAI}
                 className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] disabled:opacity-50 text-[#06110D] text-xs sm:text-sm font-bold transition-all active:scale-[0.98] cursor-pointer"
               >
                 <AppIcon
@@ -609,9 +892,21 @@ export const AdminInsightsStudioView: React.FC<
               <button
                 type="button"
                 onClick={() => {
-                  setDraft(createEmptyDraft(activeDataset?.label || ''));
-                  setAiError(null);
-                  onNotify('Editor limpo para um novo rascunho.');
+                  guardUnsavedChanges(
+                    'Limpar Editor',
+                    'Todo o conteúdo atualmente preenchido no editor será limpo para começar um novo boletim em branco.',
+                    () => {
+                      applyDraftAsClean(
+                        createEmptyDraft(activeDataset?.label || '')
+                      );
+                      setAiError(null);
+                      onNotify(
+                        'Editor limpo para um novo rascunho.',
+                        'info',
+                        'Novo rascunho'
+                      );
+                    }
+                  );
                 }}
                 className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl glass-card hover:border-[#7ec195]/45 text-[#94A8A0] hover:text-[#F3F7F5] text-xs font-semibold transition-all sm:ml-auto cursor-pointer"
               >
@@ -838,13 +1133,28 @@ export const AdminInsightsStudioView: React.FC<
                   {draft.coverImageUrl && (
                     <button
                       type="button"
-                      onClick={() =>
-                        setDraft((p) => ({
-                          ...p,
-                          coverImageUrl: null,
-                          coverStyle: 'emerald',
-                        }))
-                      }
+                      onClick={() => {
+                        onRequestConfirm({
+                          title: 'Remover imagem de capa?',
+                          description:
+                            'A imagem personalizada será desvinculada deste rascunho e a capa voltará ao estilo gradiente padrão.',
+                          tone: 'warning',
+                          icon: 'trash',
+                          confirmLabel: 'Remover Imagem',
+                          onConfirm: () => {
+                            setDraft((p) => ({
+                              ...p,
+                              coverImageUrl: null,
+                              coverStyle: 'emerald',
+                            }));
+                            onNotify(
+                              'Imagem de capa removida do rascunho.',
+                              'info',
+                              'Capa removida'
+                            );
+                          },
+                        });
+                      }}
                       className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-[#F87171] text-xs font-semibold cursor-pointer"
                     >
                       <AppIcon name="trash" size={13} primaryColor="#F87171" />
@@ -1280,20 +1590,40 @@ export const AdminInsightsStudioView: React.FC<
 
             {/* Barra de Ações Finais */}
             <div className="pt-4 border-t border-white/[0.08] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-              <button
-                type="button"
-                onClick={() => setSubTab('preview')}
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] cursor-pointer"
-              >
-                <AppIcon name="eye" size={15} primaryColor="#7ec195" />
-                <span>Pré-visualizar Antes de Publicar</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSubTab('preview')}
+                  className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] cursor-pointer"
+                >
+                  <AppIcon name="eye" size={15} primaryColor="#7ec195" />
+                  <span>Pré-visualizar</span>
+                </button>
+                {draft.id && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() =>
+                      requestDeleteItem({
+                        id: draft.id!,
+                        title: draft.title || 'Boletim sem título',
+                        status: draft.status,
+                        slug: draft.slug,
+                      })
+                    }
+                    className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-xs font-semibold text-[#F87171] disabled:opacity-50 cursor-pointer"
+                  >
+                    <AppIcon name="trash" size={14} primaryColor="#F87171" />
+                    <span>Excluir Publicação</span>
+                  </button>
+                )}
+              </div>
 
               <div className="grid grid-cols-1 sm:flex items-stretch sm:items-center gap-2.5">
                 <button
                   type="button"
                   disabled={isSaving}
-                  onClick={() => void handleSave('draft')}
+                  onClick={() => requestSaveWithConfirmation('draft')}
                   className="min-h-[44px] px-5 py-2.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-bold text-[#F3F7F5] disabled:opacity-50 cursor-pointer"
                 >
                   {isSaving ? 'Salvando...' : 'Salvar Rascunho'}
@@ -1301,7 +1631,7 @@ export const AdminInsightsStudioView: React.FC<
                 <button
                   type="button"
                   disabled={isSaving}
-                  onClick={() => void handleSave('published')}
+                  onClick={() => requestSaveWithConfirmation('published')}
                   className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-extrabold disabled:opacity-50 cursor-pointer"
                 >
                   {isSaving
@@ -1387,7 +1717,6 @@ export const AdminInsightsStudioView: React.FC<
             <div className="space-y-3">
               {filteredInsights.map((item) => {
                 const isBusy = busyItemId === item.id;
-                const isConfirming = confirmDeleteId === item.id;
                 const isPublished = item.status === 'published';
                 return (
                   <article
@@ -1436,8 +1765,24 @@ export const AdminInsightsStudioView: React.FC<
                         type="button"
                         disabled={isBusy}
                         onClick={() => {
-                          setDraft(insightToDraftInput(item));
-                          setSubTab('editor');
+                          const openForEdit = () => {
+                            applyDraftAsClean(insightToDraftInput(item));
+                            setSubTab('editor');
+                            onNotify(
+                              `Editando "${item.title}".`,
+                              'info',
+                              'Boletim carregado no editor'
+                            );
+                          };
+                          if (draft.id === item.id) {
+                            setSubTab('editor');
+                            return;
+                          }
+                          guardUnsavedChanges(
+                            'Abrir para Edição',
+                            `Abrir "${item.title}" substituirá as alterações não salvas do rascunho atual.`,
+                            openForEdit
+                          );
                         }}
                         className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl glass-card hover:border-[#7ec195]/50 text-xs font-semibold text-[#F3F7F5] transition-all active:scale-[0.98] cursor-pointer"
                       >
@@ -1448,7 +1793,7 @@ export const AdminInsightsStudioView: React.FC<
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => void handleTogglePublishItem(item)}
+                        onClick={() => requestTogglePublishItem(item)}
                         className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-[0.98] cursor-pointer ${
                           isPublished
                             ? 'glass-card border-[#FBBF24]/40 text-[#FBBF24] hover:border-[#7ec195]/50'
@@ -1469,35 +1814,22 @@ export const AdminInsightsStudioView: React.FC<
                         </button>
                       )}
 
-                      {!isConfirming ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-xs font-semibold text-[#F87171] transition-all active:scale-[0.98] cursor-pointer"
-                        >
-                          <AppIcon name="trash" size={13} primaryColor="#F87171" />
-                          <span>Excluir</span>
-                        </button>
-                      ) : (
-                        <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleDeleteItem(item.id)}
-                            className="ra-danger-solid-btn flex-1 sm:flex-none min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-[0.98] cursor-pointer"
-                          >
-                            Confirmar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-xl glass-card text-xs font-semibold text-[#F3F7F5] cursor-pointer"
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          requestDeleteItem({
+                            id: item.id,
+                            title: item.title,
+                            status: item.status,
+                            slug: item.slug,
+                          })
+                        }
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#281111]/60 hover:bg-[#3B1717] border border-[#F87171]/30 text-xs font-semibold text-[#F87171] transition-all active:scale-[0.98] cursor-pointer"
+                      >
+                        <AppIcon name="trash" size={13} primaryColor="#F87171" />
+                        <span>Excluir</span>
+                      </button>
                     </div>
                   </article>
                 );
@@ -1526,10 +1858,12 @@ export const AdminInsightsStudioView: React.FC<
               <button
                 type="button"
                 disabled={isSaving || !draft.title.trim()}
-                onClick={() => void handleSave('published')}
+                onClick={() => requestSaveWithConfirmation('published')}
                 className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#7ec195] hover:bg-[#97d1ae] text-[#06110D] text-xs font-bold disabled:opacity-50 cursor-pointer"
               >
-                Publicar Agora
+                {draft.status === 'published'
+                  ? 'Atualizar Publicação'
+                  : 'Publicar Agora'}
               </button>
             </div>
           </div>

@@ -13,6 +13,8 @@ import {
 import { PayrollDataset } from '../types/payroll';
 import { formatInteger } from '../utils/formatters';
 import { AppIcon } from './AppIcon';
+import { ConfirmActionRequest } from './ConfirmActionModal';
+import { ToastVariant } from './ToastNotificationStack';
 
 type ModalTab = 'password' | 'mfa' | 'preferences';
 
@@ -26,9 +28,11 @@ interface AdminAccessModalProps {
   ) => Promise<void>;
   datasets: PayrollDataset[];
   publicDatasetId: string;
-  onSelectPublicDatasetId: (id: string) => void;
+  onSelectPublicDatasetId: (id: string) => Promise<void> | void;
   onOpenPublicView: () => void;
   onLogout: () => void;
+  onRequestConfirm: (req: ConfirmActionRequest) => void;
+  onNotify?: (message: string, variant?: ToastVariant, title?: string) => void;
 }
 
 export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
@@ -41,6 +45,8 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   onSelectPublicDatasetId,
   onOpenPublicView,
   onLogout,
+  onRequestConfirm,
+  onNotify,
 }) => {
   const { theme, setTheme } = usePlatformTheme();
   const [activeTab, setActiveTab] = useState<ModalTab>('password');
@@ -178,26 +184,72 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
     }
   };
 
-  const handleRevokeOtherSessions = async () => {
+  const executeRevokeOtherSessions = async () => {
     setRevokingSessions(true);
     setFeedback(null);
     try {
       await signOutOtherSessions();
+      const msg =
+        'Todas as outras sessões em outros dispositivos foram encerradas.';
       setFeedback({
         type: 'success',
-        message: 'Todas as outras sessões em outros dispositivos foram encerradas.',
+        message: msg,
       });
+      onNotify?.(msg, 'success', 'Sessões externas encerradas');
     } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível encerrar outras sessões.';
       setFeedback({
         type: 'error',
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Não foi possível encerrar outras sessões.',
+        message: msg,
       });
+      onNotify?.(msg, 'error', 'Falha ao encerrar sessões');
     } finally {
       setRevokingSessions(false);
     }
+  };
+
+  const handleRevokeOtherSessions = () => {
+    onRequestConfirm({
+      title: 'Encerrar sessões em outros dispositivos?',
+      description:
+        'Qualquer outro navegador ou aparelho conectado nesta conta será desconectado imediatamente. Sua sessão atual continuará ativa.',
+      tone: 'warning',
+      icon: 'lock',
+      confirmLabel: 'Desconectar Outros',
+      busyLabel: 'Encerrando...',
+      details: authenticatedEmail
+        ? [{ label: 'Conta', value: authenticatedEmail }]
+        : undefined,
+      onConfirm: executeRevokeOtherSessions,
+    });
+  };
+
+  const handleRequestSelectPublicDataset = (nextId: string) => {
+    const currentId = publicDatasetId || datasets[0]?.id || '';
+    if (!nextId || nextId === currentId) return;
+    const currentDs = datasets.find((d) => d.id === currentId);
+    const nextDs = datasets.find((d) => d.id === nextId);
+    if (!nextDs) return;
+
+    onRequestConfirm({
+      title: 'Alterar competência inicial pública?',
+      description:
+        'O mês escolhido passará a abrir automaticamente para todos os cidadãos na página inicial da Consulta Pública.',
+      tone: 'warning',
+      icon: 'globe',
+      confirmLabel: 'Confirmar Alteração',
+      busyLabel: 'Atualizando...',
+      details: [
+        ...(currentDs
+          ? [{ label: 'Padrão atual', value: currentDs.label }]
+          : []),
+        { label: 'Novo padrão público', value: nextDs.label },
+      ],
+      onConfirm: () => onSelectPublicDatasetId(nextId),
+    });
   };
 
   const handleStartMfaEnroll = async () => {
@@ -236,6 +288,11 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
         message:
           'Verificação em 2 etapas (2FA) ativada! A partir de agora o login e o banco exigirão seu código autenticador.',
       });
+      onNotify?.(
+        'Verificação em 2 etapas (2FA) ativada com sucesso!',
+        'success',
+        '2FA Ativado'
+      );
     } catch (err) {
       setMfaFeedback({
         type: 'error',
@@ -268,6 +325,11 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
         type: 'success',
         message: 'Verificação em 2 etapas desativada.',
       });
+      onNotify?.(
+        'Verificação em 2 etapas (2FA) foi desativada nesta conta.',
+        'warning',
+        '2FA Desativado'
+      );
     } catch (err) {
       setMfaFeedback({
         type: 'error',
@@ -665,7 +727,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                           <button
                             type="submit"
                             disabled={mfaLoading}
-                            className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#F87171] hover:bg-[#EF4444] text-[#1A0505] text-xs font-bold disabled:opacity-50 cursor-pointer"
+                            className="ra-danger-solid-btn min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer"
                           >
                             {mfaLoading ? 'Removendo...' : 'Confirmar desativação'}
                           </button>
@@ -793,7 +855,9 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                 {datasets.length > 0 ? (
                   <select
                     value={publicDatasetId || datasets[0].id}
-                    onChange={(e) => onSelectPublicDatasetId(e.target.value)}
+                    onChange={(e) =>
+                      handleRequestSelectPublicDataset(e.target.value)
+                    }
                     aria-label="Competência ativa na Consulta Pública"
                     className="glass-input w-full min-h-[42px] px-3 py-2 rounded-xl border-[#7ec195]/40 text-xs font-semibold text-[#F3F7F5] focus:outline-none focus:border-[#7ec195]"
                   >
@@ -900,10 +964,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
         <div className="shrink-0 px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => {
-              onClose();
-              onLogout();
-            }}
+            onClick={onLogout}
             className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#281111]/80 hover:bg-[#3B1717] border border-[#F87171]/40 text-[#F87171] text-xs font-semibold transition-colors cursor-pointer"
           >
             <AppIcon
