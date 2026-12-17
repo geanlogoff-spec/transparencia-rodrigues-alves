@@ -14,7 +14,7 @@ import {
   updateInsightDetailSeo,
   updateInsightsListingSeo,
 } from '../../utils/seoManager';
-import { AppIcon } from '../AppIcon';
+import { AppIcon, MinimalisticIconName } from '../AppIcon';
 import {
   EditorialCoverCard,
   InsightBlocksRenderer,
@@ -69,6 +69,14 @@ function estimateReadingMinutes(insight: EditorialInsight): number {
     .filter(Boolean).length;
   return Math.max(1, Math.round(words / 190));
 }
+
+const CATEGORY_ICON_MAP: Record<InsightCategory, MinimalisticIconName> = {
+  evolucao_mensal: 'charts',
+  orgaos: 'building',
+  entenda_a_folha: 'shield-tax',
+  flashcards: 'sparkles-sample',
+  curiosidades: 'badge-star',
+};
 
 function handleSpaLinkClick(
   e: React.MouseEvent<HTMLAnchorElement>,
@@ -580,95 +588,224 @@ export const PublicInsightsView: React.FC<PublicInsightsViewProps> = ({
         ) : (
           /* LISTAGEM EDITORIAL (/insights) */
           <div className="space-y-6 sm:space-y-8">
-            <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-              <div className="space-y-3 text-center sm:text-left">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-card-accent text-[11px] font-bold uppercase tracking-wider text-[#7ec195]">
-                  <AppIcon
-                    name="sparkles-sample"
-                    size={13}
-                    primaryColor="#7ec195"
-                  />
-                  <span>Dados Públicos Explicados · Rodrigues Alves (AC)</span>
+            {/* Cabeçalho Editorial */}
+            <section className="space-y-3 text-center sm:text-left">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-card-accent text-[11px] font-bold uppercase tracking-wider text-[#7ec195]">
+                <AppIcon
+                  name="sparkles-sample"
+                  size={13}
+                  primaryColor="#7ec195"
+                />
+                <span>Dados Públicos Explicados · Rodrigues Alves (AC)</span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="space-y-2">
+                  <h1 className="font-heading text-2xl sm:text-4xl font-extrabold text-[#F3F7F5] leading-tight">
+                    Insights &amp; Boletins
+                  </h1>
+                  <p className="text-sm sm:text-base text-[#94A8A0] max-w-2xl">
+                    Análises educativas, flashcards interativos e gráficos sobre
+                    dados públicos agregados da folha municipal, em conformidade
+                    com a LAI nº 12.527/2011 e a LGPD.
+                  </p>
                 </div>
-                <h1 className="font-heading text-2xl sm:text-4xl font-extrabold text-[#F3F7F5] leading-tight">
-                  Insights &amp; Boletins
-                </h1>
-                <p className="text-sm sm:text-base text-[#94A8A0] max-w-2xl">
-                  Análises educativas, flashcards interativos e gráficos sobre
-                  dados públicos agregados da folha municipal, em conformidade
-                  com a LAI nº 12.527/2011 e a LGPD.
-                </p>
+                {insights.length > 0 && (
+                  <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl glass-card text-xs text-[#94A8A0] shrink-0">
+                    <span className="w-2 h-2 rounded-full bg-[#7ec195]" />
+                    <span className="font-mono-num font-bold text-[#F3F7F5]">
+                      {insights.length}
+                    </span>
+                    <span>
+                      {insights.length === 1
+                        ? 'boletim publicado'
+                        : 'boletins publicados'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Barra Editorial Unificada de Filtros & Busca (Desktop + Mobile) */}
+            <section
+              aria-label="Filtrar e pesquisar boletins"
+              className="glass-panel rounded-2xl p-2.5 sm:p-3 border border-white/[0.09] space-y-2.5"
+            >
+              <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+                {/* Busca integrada (topo no mobile, direita no desktop) */}
+                {insights.length > 0 && (
+                  <div className="w-full lg:w-72 xl:w-80 shrink-0 lg:order-2 lg:pl-2.5 lg:border-l lg:border-white/[0.08]">
+                    <label className="relative block">
+                      <span className="sr-only">Buscar boletins e análises</span>
+                      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+                        <AppIcon
+                          name="search"
+                          size={15}
+                          primaryColor="#7ec195"
+                        />
+                      </span>
+                      <input
+                        type="search"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder="Buscar tema, mês ou secretaria..."
+                        className="glass-input w-full min-h-[40px] pl-9 pr-9 py-2 rounded-xl text-xs sm:text-[13px] text-[#F3F7F5] placeholder-[#94A8A0] focus:outline-none focus:border-[#7ec195] transition-colors"
+                      />
+                      {searchTerm && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchTerm('')}
+                          aria-label="Limpar busca"
+                          className="absolute inset-y-0 right-2 flex items-center justify-center w-7 text-[#94A8A0] hover:text-[#F3F7F5] cursor-pointer"
+                        >
+                          <AppIcon name="close" size={14} />
+                        </button>
+                      )}
+                    </label>
+                  </div>
+                )}
+
+                {/* Trilha segmentada de categorias (snap scroll limpo no mobile, wrap/linha elegante no desktop) */}
+                <div className="flex-1 min-w-0 lg:order-1 overflow-x-auto ra-no-scrollbar -mx-1 px-1">
+                  <div
+                    role="tablist"
+                    aria-label="Categorias de boletins"
+                    className="inline-flex lg:flex lg:flex-wrap items-center gap-1.5 min-w-max lg:min-w-0"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={selectedCategory === 'all'}
+                      onClick={() => setSelectedCategory('all')}
+                      className={`snap-start min-h-[38px] inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs transition-all whitespace-nowrap cursor-pointer ${
+                        selectedCategory === 'all'
+                          ? 'bg-[#7ec195] text-[#06110D] font-bold shadow-sm'
+                          : 'text-[#E2EFE9] hover:text-[#F3F7F5] hover:bg-white/[0.05] font-semibold'
+                      }`}
+                    >
+                      <AppIcon
+                        name="grid"
+                        size={13}
+                        primaryColor={
+                          selectedCategory === 'all'
+                            ? isLight
+                              ? '#FFFFFF'
+                              : '#06110D'
+                            : '#7ec195'
+                        }
+                        accentColor={
+                          selectedCategory === 'all'
+                            ? isLight
+                              ? '#FFEDD5'
+                              : '#122620'
+                            : '#7ec195'
+                        }
+                      />
+                      <span>Todos</span>
+                      <span
+                        className={`font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-md leading-none ${
+                          selectedCategory === 'all'
+                            ? 'ra-pill-count-active'
+                            : 'ra-pill-count-idle'
+                        }`}
+                      >
+                        {insights.length}
+                      </span>
+                    </button>
+
+                    {(
+                      Object.keys(INSIGHT_CATEGORY_META) as InsightCategory[]
+                    ).map((cat) => {
+                      const count = insights.filter(
+                        (i) => i.category === cat
+                      ).length;
+                      const active = selectedCategory === cat;
+                      const isEmptyCat = count === 0;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setSelectedCategory(cat)}
+                          className={`snap-start min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs transition-all whitespace-nowrap cursor-pointer ${
+                            active
+                              ? 'bg-[#7ec195] text-[#06110D] font-bold shadow-sm'
+                              : isEmptyCat
+                                ? 'text-[#94A8A0] opacity-60 hover:opacity-100 hover:bg-white/[0.04] font-medium'
+                                : 'text-[#E2EFE9] hover:text-[#F3F7F5] hover:bg-white/[0.05] font-semibold'
+                          }`}
+                        >
+                          <AppIcon
+                            name={CATEGORY_ICON_MAP[cat]}
+                            size={13}
+                            primaryColor={
+                              active
+                                ? isLight
+                                  ? '#FFFFFF'
+                                  : '#06110D'
+                                : isEmptyCat
+                                  ? '#94A8A0'
+                                  : '#7ec195'
+                            }
+                            accentColor={
+                              active
+                                ? isLight
+                                  ? '#FFEDD5'
+                                  : '#122620'
+                                : '#7ec195'
+                            }
+                          />
+                          <span>{INSIGHT_CATEGORY_META[cat].label}</span>
+                          {count > 0 && (
+                            <span
+                              className={`font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded-md leading-none ${
+                                active
+                                  ? 'ra-pill-count-active'
+                                  : 'ra-pill-count-idle'
+                              }`}
+                            >
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
-              {/* Busca rápida na listagem editorial */}
-              {insights.length > 0 && (
-                <div className="w-full lg:w-80 shrink-0">
-                  <label className="relative block">
-                    <span className="sr-only">Buscar boletins e análises</span>
-                    <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
-                      <AppIcon name="search" size={15} primaryColor="#7ec195" />
-                    </span>
-                    <input
-                      type="search"
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder="Buscar por tema, mês ou órgão..."
-                      className="glass-input w-full min-h-[42px] pl-10 pr-9 py-2 rounded-xl text-xs sm:text-sm text-[#F3F7F5] placeholder-[#94A8A0]"
-                    />
-                    {searchTerm && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchTerm('')}
-                        aria-label="Limpar busca"
-                        className="absolute inset-y-0 right-2.5 flex items-center text-[#94A8A0] hover:text-[#F3F7F5] cursor-pointer"
-                      >
-                        <AppIcon name="close" size={14} />
-                      </button>
-                    )}
-                  </label>
+              {/* Faixa contextual discreta exibida somente quando há filtro ou busca ativa */}
+              {(selectedCategory !== 'all' || normalizedSearch) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.07] text-[11px] text-[#94A8A0]">
+                  <span>
+                    Exibindo{' '}
+                    <strong className="font-mono-num text-[#F3F7F5]">
+                      {filteredInsights.length}
+                    </strong>{' '}
+                    de{' '}
+                    <strong className="font-mono-num text-[#F3F7F5]">
+                      {insights.length}
+                    </strong>{' '}
+                    {insights.length === 1 ? 'boletim' : 'boletins'}
+                    {selectedCategory !== 'all'
+                      ? ` em ${INSIGHT_CATEGORY_META[selectedCategory].label}`
+                      : ''}
+                    {normalizedSearch ? ` para “${searchTerm.trim()}”` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory('all');
+                      setSearchTerm('');
+                    }}
+                    className="inline-flex items-center gap-1 font-semibold text-[#7ec195] hover:underline cursor-pointer"
+                  >
+                    <AppIcon name="reset" size={12} primaryColor="#7ec195" />
+                    <span>Limpar filtros</span>
+                  </button>
                 </div>
               )}
             </section>
-
-            {/* Filtros de categoria com rolagem horizontal suave no mobile */}
-            <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto pb-1">
-              <div className="inline-flex items-center gap-2 min-w-max">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory('all')}
-                  className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                    selectedCategory === 'all'
-                      ? 'bg-[#7ec195] text-[#06110D]'
-                      : 'glass-card text-[#94A8A0] hover:text-[#F3F7F5] hover:border-[#7ec195]/45'
-                  }`}
-                >
-                  Todos ({insights.length})
-                </button>
-                {(Object.keys(INSIGHT_CATEGORY_META) as InsightCategory[]).map(
-                  (cat) => {
-                    const count = insights.filter(
-                      (i) => i.category === cat
-                    ).length;
-                    const active = selectedCategory === cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setSelectedCategory(cat)}
-                        className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs transition-all whitespace-nowrap cursor-pointer ${
-                          active
-                            ? 'bg-[#7ec195] text-[#06110D] font-bold'
-                            : 'glass-card font-semibold text-[#94A8A0] hover:text-[#F3F7F5] hover:border-[#7ec195]/45'
-                        }`}
-                      >
-                        {INSIGHT_CATEGORY_META[cat].label}
-                        {count > 0 ? ` (${count})` : ''}
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-            </div>
 
             {filteredInsights.length === 0 ? (
               <div className="glass-card rounded-2xl p-8 sm:p-12 text-center border border-white/[0.08] space-y-4">

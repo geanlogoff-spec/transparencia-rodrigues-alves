@@ -1444,6 +1444,33 @@ input[type="search"]::-webkit-search-cancel-button {
   border-left: 4px solid #ea580c !important;
 }
 
+/* Utilitário para trilhas horizontais limpas sem barra de rolagem visível */
+.ra-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.ra-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Badges de contagem dentro dos filtros editoriais (/insights) */
+.ra-pill-count-active {
+  background-color: rgba(6, 17, 13, 0.16);
+  color: #06110d;
+}
+.ra-pill-count-idle {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #94a8a0;
+}
+[data-theme="light-orange"] .ra-pill-count-active {
+  background-color: rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+}
+[data-theme="light-orange"] .ra-pill-count-idle {
+  background-color: rgba(24, 20, 17, 0.07) !important;
+  color: #6b635c !important;
+}
+
 /* Print / Executive PDF Report Styling (Maintains clean white paper layout when printing) */
 .print-only {
   display: none;
